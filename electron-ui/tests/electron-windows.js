@@ -12,6 +12,7 @@ import {LocalServiceClient} from '../dist/services/local-endpoint.js';
 import {SessionRepository} from '../dist/sessions/repository.js';
 import {managementRoot} from '../dist/sessions/context.js';
 import {FORWARDED_MARKER, launchFromProcess} from '../dist/windows/launch.js';
+import {healthPath, readWatchdog} from '../dist/services/watchdog.js';
 
 const root = fs.realpathSync(fs.mkdtempSync('/tmp/ares-windows-'));
 const personal = path.join(root, 'personal'), ipc = path.join(root, 'ipc'), forwardedIpc = path.join(root, 'forwarded-ipc'), rom = path.join(root, 'fixture.gb');
@@ -126,6 +127,11 @@ app.whenReady().then(async () => {
 
     console.log('WINDOWS_STAGE: new window ready');
 
+    // One watchdog process observes the shared main process for every window.
+    const workers = () => execFileSync('pgrep', ['-P', String(process.pid), '-f', 'watchdog-worker'], {encoding: 'utf8'}).split('\n').filter(Boolean);
+    assert.equal(workers().length, 1, 'one watchdog per main process');
+    for (const instance of windows.instances) await until(async () => (await readWatchdog(instance.serviceHost.info))?.watchdog.main === 'responsive', 'window health observed');
+
     // Losing one window's kernel lease stops only that window (it used to exit the process).
     const delta = await ready(await windows.open(named('delta')));
     const lease = path.join(managementRoot(personal), 'locks', `session-${delta.context.sessionId}.lock`);
@@ -140,11 +146,14 @@ app.whenReady().then(async () => {
     for (const instance of windows.instances) assert((await instance.sessions.request('session.status')).ok, 'other windows keep running');
     console.log('WINDOWS_STAGE: lease loss contained');
     // Closing one window releases only that window's game, endpoint and lock.
-    const alphaEndpoint = alpha.serviceHost.metadataFile;
+    const alphaEndpoint = alpha.serviceHost.metadataFile, alphaHealth = healthPath(alpha.serviceHost.info);
     alpha.window.close();
     await until(() => alpha.released, 'alpha closed');
     assert.equal(windows.instances.length, 3); assert.equal(alpha.window, undefined);
     assert.equal(fs.existsSync(alphaEndpoint), false, 'closed window removes its endpoint');
+    assert.equal(fs.existsSync(alphaHealth), false, 'closed window removes its health observation');
+    assert.equal(workers().length, 1, 'the shared watchdog keeps observing the other windows');
+    for (const instance of windows.instances) assert.equal((await readWatchdog(instance.serviceHost.info))?.watchdog.main, 'responsive');
     const reopened = await new SessionRepository(personal).open('alpha'); await reopened.lock.release();
     for (const instance of windows.instances) assert((await instance.sessions.request('session.status')).ok, 'other windows keep running');
     console.log('WINDOWS_STAGE: alpha closed');

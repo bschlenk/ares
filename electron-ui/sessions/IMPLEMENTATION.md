@@ -877,6 +877,9 @@ lease, native host, plugins, services and browser storage.
   long-lived locks; as host processes each idled at ~51 MB of the emulator's static
   data; a helper uses about 1.2 MB and starts roughly ten times faster. Four
   windows measured 1,476 MB before the helper and 866 MB with it.
+- One watchdog worker per main process observes every window with services
+  (they share the event loop it watches); each window still registers, publishes
+  its own health sidecar and journal, and stops independently.
 
 Process-level switches remain process-level: `ARES_HOST`, `ARES_RESOURCE_DIR`,
 `ARES_PLUGIN_DIRS`, `ARES_DEFAULT_PLUGINS`, `ARES_BACKGROUND_TEST`, `ARES_SILENT`

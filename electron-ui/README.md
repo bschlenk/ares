@@ -680,10 +680,11 @@ without heartbeat progress it reports `watchdog.main: unresponsive`; this does
 not identify the cause or imply a modal dialog. A stale watchdog reports main
 state unknown, and IPC parent disconnection is recorded separately. Cached
 native observations are explicitly cached. Monotonic clocks determine age.
-The worker retains only the latest snapshot (64 KiB), one pending heartbeat and
-a two-file, 64-KiB-per-file `logs/watchdog.jsonl` transition journal. Normal service
-shutdown removes the sidecar and worker; abrupt parent death leaves a diagnostic
-snapshot. Fresh CLI/MCP clients can read it without a main-process handshake.
+One worker observes the shared main process for every window with services;
+per window it retains only the latest snapshot (64 KiB), one pending heartbeat and
+a two-file, 64-KiB-per-file `logs/watchdog.jsonl` transition journal. A window's
+normal service shutdown removes its sidecar, and the worker exits with the last
+window; abrupt parent death leaves a diagnostic snapshot for each window. Fresh CLI/MCP clients can read it without a main-process handshake.
 
 ### Rebuilds and installed MCP helpers
 
