@@ -83,11 +83,12 @@ const native = path.join(resources, 'native')
 fs.mkdirSync(path.join(native, 'bin'), { recursive: true })
 const host = path.join(native, 'bin/ares-electron-host')
 const workbenchHost = path.resolve(root, '..', process.env.ARES_NATIVE_BUILD_DIR || 'build_macos/workbench', 'bin/ares-electron-host')
-copy(
-  process.env.ARES_HOST ||
-    (fs.existsSync(workbenchHost) ? workbenchHost : path.resolve(root, '../build-electron-make/bin/ares-electron-host')),
-  host,
-)
+const sourceHost = process.env.ARES_HOST ||
+  (fs.existsSync(workbenchHost) ? workbenchHost : path.resolve(root, '../build-electron-make/bin/ares-electron-host'))
+copy(sourceHost, host)
+// The app holds each kernel lock in this small helper, built beside the host.
+const lockHelper = path.join(native, 'bin/ares-lock-helper')
+copy(path.join(path.dirname(sourceHost), 'ares-lock-helper'), lockHelper)
 copy(path.resolve(root, '../mia/Database'), path.join(native, 'Database'))
 copy(
   path.resolve(root, '../mia/Database'),
@@ -115,6 +116,7 @@ execFileSync('install_name_tool', [
   host,
 ])
 execFileSync('codesign', ['--force', '--sign', '-', host])
+execFileSync('codesign', ['--force', '--sign', '-', lockHelper])
 for (const file of ['SDL', 'MoltenVK'])
   copy(
     path.resolve(libraryRoot, '../licenses', file),

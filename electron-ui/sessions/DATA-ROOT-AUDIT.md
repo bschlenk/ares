@@ -41,7 +41,8 @@ and open-sequence lock with the asynchronous helper, so a new window never block
 the main thread that relays the other windows' frames. The first window does this
 in the entry module's top-level await: Electron emits `ready` only after that
 evaluation completes, so durable data is still selected before any consumer is
-constructed. The synchronous mode (the native host's kernel lock and a private,
+constructed. Locks are held by the small `ares-lock-helper` built beside the native host
+(the host still serves the same modes). The synchronous mode (that kernel lock and a private,
 unlinked acknowledgement file, with bounded acquisition and release waits)
 remains for short store transactions. Neither mode relies on
 PID metadata or deleting lock files for recovery. Losing a window's lease stops

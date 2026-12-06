@@ -870,6 +870,14 @@ lease, native host, plugins, services and browser storage.
 - `scripts/start.js --watch` replays every open window, with its current game,
   across main-process restarts (`ares-dev-windows` / `ARES_DEV_WINDOWS`).
 - The application name is always `ares`; window titles carry session and game.
+- Kernel locks are held by `ares-lock-helper` ([`native/lock-helper.cpp`](../native/lock-helper.cpp)),
+  built and shipped beside `ares-electron-host`. Both run the same
+  [`native/lock-modes.hpp`](../native/lock-modes.hpp), so the protocol is unchanged
+  and a host from an older build still serves it. Each window holds about three
+  long-lived locks; as host processes each idled at ~51 MB of the emulator's static
+  data; a helper uses about 1.2 MB and starts roughly ten times faster. Four
+  windows measured 1,476 MB before the helper and 866 MB with it.
+
 Process-level switches remain process-level: `ARES_HOST`, `ARES_RESOURCE_DIR`,
 `ARES_PLUGIN_DIRS`, `ARES_DEFAULT_PLUGINS`, `ARES_BACKGROUND_TEST`, `ARES_SILENT`
 and the renderer autotest knobs (first window only). Per-launch selection travels

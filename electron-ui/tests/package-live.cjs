@@ -506,6 +506,9 @@ async function run() {
       { encoding: 'utf8' },
     )
     assert.ok(!/path \/Users\//.test(rpaths), 'No developer rpath')
+    const lockHelper = path.join(resources, 'native/bin/ares-lock-helper')
+    assert.ok(fs.existsSync(lockHelper), 'Kernel locks ship their small helper')
+    assert.ok(!/\/Users\/|SDL|MoltenVK/.test(execFileSync('/usr/bin/otool', ['-L', '-l', lockHelper], { encoding: 'utf8' })), 'Lock helper links only system libraries')
     const runtime = JSON.parse(
       fs.readFileSync(path.join(resources, 'runtime.json')),
     )

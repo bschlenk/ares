@@ -30,7 +30,7 @@ import { SettingsStore } from '../settings/store.js'
 import { presentationSettings, nativeRuntimeSettings, agentSettings } from '../settings/builtins.js'
 import { profileSaves } from '../profile.js'
 import {personalContext, type AppContext} from '../sessions/context.js'
-import type {KernelLock} from '../sessions/locks.js'
+import {lockHelperFor, type KernelLock} from '../sessions/locks.js'
 import {personalStorageDirectory, type StorageCoordinator, type StorageReservation, type StorageInventory} from '../sessions/storage.js'
 import {SessionRepository} from '../sessions/repository.js'
 import { PluginRegistry } from '../plugins/registry.js'
@@ -561,7 +561,7 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
     if(appContext.kind==='named')enabled=true;
     if (!enabled) { await mainWatchdog.close(); await serviceHost.close(); return }
     if (serviceHost.info) return
-    const file = await serviceHost.listen(launch.serviceDirectory, launch.instanceName ?? appContext.sessionName, hostPath)
+    const file = await serviceHost.listen(launch.serviceDirectory, launch.instanceName ?? appContext.sessionName, lockHelperFor(hostPath))
     try{await mainWatchdog.start(serviceHost.info!);}catch(error){await mainWatchdog.close();await serviceHost.close();throw error;}
     console.error(`ares service instance ${serviceHost.instance}: ${file}`)
   }

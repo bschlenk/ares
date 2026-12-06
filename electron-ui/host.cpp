@@ -1,4 +1,5 @@
 #include "native/input-start-gate.hpp"
+#include "native/lock-modes.hpp"
 // Native Electron host. stdout is exclusively the AEF2 binary protocol.
 #include <atomic>
 #include <array>
@@ -15,14 +16,11 @@
 #include <cmath>
 #ifndef _WIN32
 #include <unistd.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#ifdef __APPLE__
-#include <sys/attr.h>
-#include <sys/mount.h>
-#undef BSD // sys/param.h macro conflicts with the N64 bus domain register.
 #endif
+#ifdef __APPLE__
+#undef BSD // sys/param.h (via lock-modes.hpp) macro conflicts with the N64 bus domain register.
 #endif
 #ifdef _WIN32
 #include <fcntl.h>
@@ -367,39 +365,8 @@ struct Host : ares::Platform {
 };
 
 int main(int argc, char** argv) {
-#ifdef __APPLE__
-  if(argc == 3 && std::string(argv[1]) == "--storage-case-sensitive") {
-    struct statfs volume;
-    struct attrlist attributes{}; attributes.bitmapcount = ATTR_BIT_MAP_COUNT;
-    attributes.volattr = ATTR_VOL_CAPABILITIES;
-    struct { uint32_t length; vol_capabilities_attr_t caps; } result{};
-    if(statfs(argv[2],&volume) || getattrlist(volume.f_mntonname,&attributes,&result,sizeof(result),0) ||
-      !(result.caps.valid[VOL_CAPABILITIES_FORMAT] & VOL_CAP_FMT_CASE_SENSITIVE)) return 2;
-    std::cout << ((result.caps.capabilities[VOL_CAPABILITIES_FORMAT] & VOL_CAP_FMT_CASE_SENSITIVE) ? "1\n" : "0\n");
-    return 0;
-  }
-#endif
-#ifndef _WIN32
-  // Kernel-owned claim lock: survives stale connection records, releases on death.
-  // Keep the inode in place; unlinking advisory locks permits split ownership.
-  if(argc == 3 && (std::string(argv[1]) == "--service-lock" || std::string(argv[1]) == "--storage-lock" || std::string(argv[1]) == "--storage-lock-fd" || std::string(argv[1]) == "--storage-shared-fd")) {
-    bool inherited = std::string(argv[1]).ends_with("-fd");
-    bool shared = std::string(argv[1]) == "--storage-shared-fd";
-    int fd = inherited ? std::atoi(argv[2]) : open(argv[2], O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
-    struct stat st;
-    if(fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077) || flock(fd, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB)) {
-      if(std::string(argv[1]) != "--service-lock") std::cout << "busy\n" << std::flush;
-      if(fd >= 0) close(fd);
-      return 3;
-    }
-    std::cout << "locked\n" << std::flush;
-    char byte;
-    while(read(STDIN_FILENO, &byte, 1) > 0) {}
-    close(fd);
-    if(std::string(argv[1]) != "--service-lock") std::cout << "released\n" << std::flush;
-    return 0;
-  }
-#endif
+  // Lock and volume probes; normally served by the much smaller ares-lock-helper.
+  if(int status = ares_lock::run(argc, argv); status >= 0) return status;
 #ifdef _WIN32
   _setmode(_fileno(stdout), _O_BINARY);
 #else

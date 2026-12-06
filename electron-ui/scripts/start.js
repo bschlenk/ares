@@ -28,7 +28,10 @@ try {
   const native = path.join(snapshot, 'native')
   fs.mkdirSync(path.join(native, 'bin'), { recursive: true })
   const host = path.join(native, 'bin', 'ares-electron-host')
-  copy(sourceHost, host)
+  // Kernel locks are held by the small helper built beside the host, when present.
+  const sourceLockHelper = path.join(path.dirname(sourceHost), 'ares-lock-helper'), lockHelper = path.join(native, 'bin', 'ares-lock-helper')
+  const copyNative = () => { copy(sourceHost, host); if (fs.existsSync(sourceLockHelper)) copy(sourceLockHelper, lockHelper) }
+  copyNative()
   // Match both nall CLI resource lookup and executable-adjacent lookup.
   for (const destination of [path.join(native, 'Database'), path.join(native, 'bin', 'Database')])
     copy(path.join(process.env.ARES_RESOURCE_DIR || path.join(root, '../mia'), 'Database'), destination)
@@ -66,7 +69,7 @@ try {
   }, {restart: async publish => {
     if (stopping) return
     restarting = true
-    try { await quitChild(); if (!stopping) { publish(); copy(sourceHost, host); launch() } }
+    try { await quitChild(); if (!stopping) { publish(); copyNative(); launch() } }
     finally { restarting = false; if (stopping) finish(0) }
   }})
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopping = true; stopWatching?.(); void quitChild() })

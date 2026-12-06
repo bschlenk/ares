@@ -5,12 +5,21 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {privateDirectory} from './files.js';
 
-export function lockExecutable(): string {
+/** The native emulator host this installation runs. */
+export function hostExecutable(): string {
   if (process.env.ARES_HOST) return process.env.ARES_HOST;
   const packaged = path.join((process as NodeJS.Process & {resourcesPath?: string}).resourcesPath ?? '', 'native/bin/ares-electron-host');
   if (fs.existsSync(packaged)) return packaged;
   return fileURLToPath(new URL('../../../build-electron-make/bin/ares-electron-host', import.meta.url));
 }
+/** One process holds each kernel lock (Node has no flock). Prefer the small
+ * `ares-lock-helper` built beside a host; a host from an older build serves the
+ * same modes, at the cost of its full static data per held lock. */
+export function lockHelperFor(host: string): string {
+  const helper = path.join(path.dirname(host), 'ares-lock-helper');
+  return fs.existsSync(helper) ? helper : host;
+}
+export function lockExecutable(): string { return lockHelperFor(hostExecutable()); }
 
 /** Kernel lock in a stable inode. Records and PID liveness never grant ownership. */
 export class KernelLock {
