@@ -62,12 +62,13 @@ test('same-key settings writes commit in lock order and apply unrelated changes 
 });
 test('personal routing is shared, aliases preserve it, changes refuse live writers and succeed after release',async t=>{
   const root=fixture(t),profile=path.join(root,'profile'),context=personalContext(profile),custom=path.join(profile,'custom');
-  let first,second;t.after(async()=>{await first?.release();await second?.release();});assert.equal(personalStorageDirectory(context,custom,lock=>first=lock),custom);
+  let first,second,lost=0;t.after(async()=>{await first?.release();await second?.release();});
+  assert.equal(await personalStorageDirectory(context,custom,{accept:lock=>first=lock,onLost:()=>++lost}),custom);
   fs.symlinkSync(profile,path.join(root,'alias'));const alias=personalContext(path.join(root,'alias'));
-  assert.equal(personalStorageDirectory(alias,undefined,lock=>second=lock),custom);
-  assert.throws(()=>personalStorageDirectory(context,path.join(profile,'other')),/storage_busy/);
-  await first.release();await second.release();
-  assert.equal(personalStorageDirectory(context,path.join(profile,'other')),path.join(profile,'other'));
+  assert.equal(await personalStorageDirectory(alias,undefined,{accept:lock=>second=lock,onLost:()=>++lost}),custom);
+  await assert.rejects(personalStorageDirectory(context,path.join(profile,'other')),/storage_busy/);
+  await first.release();await second.release();assert.equal(lost,0,'an orderly release is not an ownership loss');
+  assert.equal(await personalStorageDirectory(context,path.join(profile,'other')),path.join(profile,'other'));
 });
 test('subprocess journal appends and workspace publication share canonical transactions',async t=>{
   const root=fixture(t),file=path.join(root,'journal.json'),alias=path.join(root,'alias');fs.symlinkSync(root,alias);

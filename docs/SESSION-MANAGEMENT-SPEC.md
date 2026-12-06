@@ -22,7 +22,7 @@ Implement the behavior below. Command spelling, storage layout, and process arch
 
 ## Personal windows
 
-Add **File → New Window**, available from personal and named-session windows. It creates an additional personal window rather than focusing an existing one. Dock clicks continue to focus the particular app instance represented by that icon.
+Add **File → New Window**, available from personal and named-session windows. It creates an additional personal window rather than focusing an existing one. All personal and named windows of one personal data root belong to a single app process, so the Dock shows one icon and macOS window cycling (Cmd+`) and the Window menu reach every window. A launch for a root whose process is already running opens its window in that process.
 
 Personal windows share the same settings and persistent game data. They do not create independent personal profiles or save histories. Reopening personal ares must show the user's normal saves, regardless of which personal window previously played the game.
 

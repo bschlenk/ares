@@ -107,6 +107,7 @@ async function main() {
   for (const [name, file, args] of [
     ['electron-local-ai', 'electron-local-ai.js', []],
     ['electron-session', 'electron-session.js', []],
+    ['electron-windows', 'electron-windows.js', []],
     ['electron-shutdown', 'electron-shutdown.js', []],
     ['electron-mcp', 'electron-mcp.js', []],
     ['electron-journal', 'electron-journal.js', []],

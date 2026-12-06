@@ -94,11 +94,6 @@ export class SessionRepository {
     sessionName(name);
     return withLock(path.join(this.root, 'locks', 'registry.lock'), lock => this.resolveLocked(name, lock));
   }
-  resolveSync(name: string): SessionManifest {
-    sessionName(name);
-    const lock = KernelLock.acquireSync(path.join(this.root, 'locks', 'registry.lock'));
-    try { return this.resolveLocked(name, lock); } finally { void lock.release(); }
-  }
   private resolveLocked(name: string, lock: KernelLock): SessionManifest {
     const registry = this.registry();
     for (;;) {
@@ -236,24 +231,15 @@ export class SessionRepository {
       return after;
     } finally { await lock.release(); }
   }
-  openSync(name: string, onLost?: () => void): {context: AppContext; lock: KernelLock} {
-    const resolved = this.resolveSync(name);
+  async open(name: string, onLost?: () => void): Promise<{context: AppContext; lock: KernelLock}> {
+    const resolved = await this.resolve(name);
     let lock: KernelLock;
-    try { lock = KernelLock.acquireSync(path.join(this.root, 'locks', `session-${resolved.id}.lock`), {onLost, timeoutMs: 0}); }
+    try { lock = await this.lifecycle(resolved.id, 0, onLost); }
     catch (error) {
+      // The owner record is a readiness hint for the caller, never permission to displace it.
       if ((error as Error).message === 'storage_busy') throw Object.assign(error as Error, {existing: this.owner(resolved.id), sessionId: resolved.id});
       throw error;
     }
-    try {
-      this.recover(resolved.id, lock);
-      const current = this.manifest(resolved.id);
-      return {context: {...personalContext(this.personalRoot), kind: 'named', sessionId: current.id, sessionName: current.name,
-        dataRoot: path.join(this.directory(current.id), 'generations', current.generation)}, lock};
-    } catch (error) { void lock.release(); throw error; }
-  }
-  async open(name: string, onLost?: () => void): Promise<{context: AppContext; lock: KernelLock}> {
-    const resolved = await this.resolve(name);
-    const lock = await this.lifecycle(resolved.id, 0, onLost);
     try {
       // Resolve the active generation only AFTER acquiring lifecycle ownership.
       this.recover(resolved.id, lock);

@@ -73,9 +73,9 @@ test('stopped names select without launching and offline lifecycle uses handle n
 });
 test('open order is monotonic across concurrent subprocesses in the same namespace',async t=>{
   const root=fixture(t),context=personalContext(path.join(root,'personal')),management=prepareManagementRoot(context.personalRoot);
-  const source=`import {nextOpenSequence} from ${JSON.stringify(new URL('../dist/sessions/discovery.js',import.meta.url).href)};console.log(nextOpenSequence(process.argv[1]));`;
+  const source=`import {nextOpenSequence} from ${JSON.stringify(new URL('../dist/sessions/discovery.js',import.meta.url).href)};console.log(await nextOpenSequence(process.argv[1]));`;
   const results=await Promise.all(Array.from({length:6},async()=>{const child=spawn(process.execPath,['--input-type=module','-e',source,management]);let output='',error='';child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>error+=v);const [code]=await once(child,'close');assert.equal(code,0,error);return Number(output.trim());}));
-  assert.deepEqual(results.sort((a,b)=>a-b),[1,2,3,4,5,6]);assert.equal(nextOpenSequence(management),7);
+  assert.deepEqual(results.sort((a,b)=>a-b),[1,2,3,4,5,6]);assert.equal(await nextOpenSequence(management),7);
 });
 test('opaque handles reject invalid selectors; scoped references retain native identity',()=>{
   assert.throws(()=>decodeTarget('bad'),/invalid_target/);

@@ -16,11 +16,14 @@ export function launchPlan(installation: LaunchInstallation, personalRoot: strin
   // A new window selects data explicitly; inherited game/target overrides cannot
   // turn a personal window into a named one or silently start its parent's game.
   for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'ARES_SAVE_DIR', 'ARES_SETTINGS',
-    'ARES_ROM', 'ARES_SYSTEM', 'ARES_DEV_SESSION', 'ARES_TARGET', 'ARES_INSTANCE_NAME', 'ARES_SESSION_NAME']) delete env[key];
+    'ARES_ROM', 'ARES_SYSTEM', 'ARES_DEV_WINDOWS', 'ARES_TARGET', 'ARES_INSTANCE_NAME', 'ARES_SESSION_NAME']) delete env[key];
   const args = [...(installation.packaged ? [] : [installation.appRoot]), ...(name ? ['--session-name', name, '--services'] : [])];
   return {executable: installation.executable, args, env};
 }
 
+/** Launch a window from outside the app (CLI, MCP). When an Ares process
+ * already owns this personal root, the launched process hands the window to it
+ * and exits; readiness is observed through the owner record either way. */
 export function launchWindow(installation: LaunchInstallation, personalRoot: string, name?: string): number {
   const plan = launchPlan(installation, personalRoot, name);
   return spawnWindow(plan, personalRoot, installation);

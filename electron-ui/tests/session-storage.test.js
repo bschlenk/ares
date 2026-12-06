@@ -239,11 +239,11 @@ test('private mapping follows volume case rules even before a source save exists
 
 test('named preparation reuses the effective personal save subtree without creating source folders',async t=>{
   const {context}=fixture(t),opened=await named(t,context,'routing');
-  const fallback=personalStorageDirectory(opened.context);assert.equal(fallback,path.join(context.personalRoot,'saves'));assert(!fs.existsSync(fallback));
+  const fallback=await personalStorageDirectory(opened.context);assert.equal(fallback,path.join(context.personalRoot,'saves'));assert(!fs.existsSync(fallback));
   const override=path.join(context.personalRoot,'custom','battery');fs.mkdirSync(override,{recursive:true});
-  assert.equal(personalStorageDirectory(context,override),override);assert.equal(personalStorageDirectory(opened.context),override);
+  assert.equal(await personalStorageDirectory(context,override),override);assert.equal(await personalStorageDirectory(opened.context),override);
   fs.writeFileSync(path.join(context.personalRoot,'storage-routing.json'),JSON.stringify({version:1,directory:'../outside'}));
-  assert.throws(()=>personalStorageDirectory(opened.context),/invalid_personal_storage_routing/);
+  await assert.rejects(personalStorageDirectory(opened.context),/invalid_personal_storage_routing/);
 });
 
 

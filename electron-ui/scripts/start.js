@@ -14,7 +14,7 @@ const snapshot = fs.mkdtempSync(path.join(launches, 'launch-'))
 const copy = (from, to) => fs.cpSync(from, to, { recursive: true, mode: fs.constants.COPYFILE_FICLONE })
 let child
 let stopWatching
-let restarting = false, stopping = false, currentSession
+let restarting = false, stopping = false, currentWindows
 const watch = process.argv.includes('--watch')
 try {
   copyDevSources(root, snapshot)
@@ -45,8 +45,9 @@ try {
     process.exitCode = code ?? (signal ? 1 : 0)
   }
   const launch = () => {
-    child = spawn(electron, [snapshot, ...process.argv.slice(2).filter(arg => arg !== '--watch')], { cwd: root, env: {...env, ...(currentSession ? {ARES_DEV_SESSION: JSON.stringify(currentSession)} : {})}, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
-    child.on('message', message => { if (message?.type === 'ares-dev-session') currentSession = message.options })
+    // A restart reopens every window with its current game; all windows share one process.
+    child = spawn(electron, [snapshot, ...process.argv.slice(2).filter(arg => arg !== '--watch')], { cwd: root, env: {...env, ...(currentWindows?.length ? {ARES_DEV_WINDOWS: JSON.stringify(currentWindows)} : {})}, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
+    child.on('message', message => { if (message?.type === 'ares-dev-windows' && Array.isArray(message.windows)) currentWindows = message.windows })
     child.on('error', error => { console.error(error); process.exitCode = 1 })
     child.on('close', (code, signal) => { if (!restarting) finish(code, signal) })
   }

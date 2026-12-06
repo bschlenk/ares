@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LocalServiceClient, readConnection, namedConnection, connectionInstance } from './local-endpoint.js';
 import { ServiceError, type ServiceMethod, type SessionIdentity, type ServiceParams, type ServiceResult, type SessionReply } from './contracts.js';
+import { FORWARDED_MARKER } from '../windows/launch.js';
 
 /** Discover a running app before launching. A launched GUI outlives this adapter. */
 export class AutomaticServiceClient extends LocalServiceClient {
@@ -94,18 +95,29 @@ export class AutomaticServiceClient extends LocalServiceClient {
     const stat=await fs.stat(logPath).catch(()=>undefined);if(stat&&stat.size>1024*1024)await fs.rename(logPath,logPath+'.1');
     const log = await fs.open(logPath, 'a', 0o600);
     try {
+      const offset = (await log.stat()).size;
       const child = spawn(executable, [...(bundled ? [] : [appRoot]), '--services', ...(this.name ? ['--instance-name', this.name] : [])],
         { env, detached: true, stdio: ['ignore', 'ignore', log.fd] });
-      let failure = '', exited = false;
+      let failure = '', exited = false, exitCode: number | null = null, forwarded = false;
       child.on('error', e => { failure = e.message; exited = true; });
-      child.on('exit', () => { exited = true; });
+      child.on('exit', code => { exited = true; exitCode = code; });
       child.unref();
+      // This launch's own diagnostics; the log is shared with earlier launches.
+      const output = async () => {
+        const handle = await fs.open(logPath, 'r');
+        try { const {size} = await handle.stat(); const bytes = Buffer.alloc(Math.max(0, Math.min(size - offset, 1024 * 1024))); await handle.read(bytes, 0, bytes.length, offset); return bytes.toString('utf8'); }
+        finally { await handle.close(); }
+      };
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         const target = await this.discover();
-        if (target?.ready) { this.launchedInstance = !exited ? target.instance : undefined; this.launchedApp = !exited; this.pinned=target; return target; }
-        if (exited) {
-          failure += await fs.readFile(logPath, 'utf8');
+        // A process already owning this profile opens the window for a
+        // forwarded launch; that window was still launched by this adapter.
+        if (target?.ready) { const launched = !exited || forwarded; this.launchedInstance = launched ? target.instance : undefined; this.launchedApp = launched; this.pinned=target; return target; }
+        if (exited && !forwarded) {
+          const diagnostics = await output();
+          if (exitCode === 0 && diagnostics.includes(FORWARDED_MARKER)) { forwarded = true; continue; }
+          failure += diagnostics;
           if(failure.includes('profile_in_use'))throw Object.assign(new ServiceError('profile_in_use'),{details:await profileHolder(path.dirname(logDirectory))});
           throw new ServiceError('app_launch_failed');
         }

@@ -132,9 +132,13 @@ Choose a named profile with `ARES_PROFILE` (letters/digits/underscore/hyphen), o
 an exact root with `ARES_PROFILE_DIR`. Explicit Electron `--user-data-dir` and
 embedded `app.setPath('userData', ...)` are also respected; `ARES_PROFILE_DIR`
 takes precedence. Use disjoint roots for independently running profiles. Each
-canonical profile root permits one app process: a duplicate launch exits with
-`profile_in_use` and never forwards commands to the existing app. OS ownership
-releases after a crash. `ARES_SAVE_DIR`, if supplied to Electron, must resolve to
+canonical profile root (including any symlinked alias) is served by one app
+process, which owns every personal and named window of that profile. A later
+launch for the same root hands its window request to that process and exits with
+status 0, printing `ares_launch_forwarded_to_primary`; the running app opens the
+window, or focuses the one already showing that named session. Because all of a
+profile's windows share one process, macOS cycles them with Cmd+` and lists them
+in the Window menu. OS ownership releases after a crash. `ARES_SAVE_DIR`, if supplied to Electron, must resolve to
 a subtree of its profile; sharing save directories across profiles is rejected,
 including symlink escapes. Raw host test tools still accept independent save paths.
 
@@ -746,6 +750,7 @@ Game captures exclude this app chrome. Presented UI captures hold a common scope
 for the entire capture, including panel rectangles and nested captures; game and
 plugin overlays remain. Native screenshots, recordings and checkpoint previews
 use native pixels. A renderer reload during UI capture fails that capture without
-publishing it. Per-process `app.setName` is applied before readiness for named
-sessions; this alone does not establish macOS packaged Dock hover behavior. See
+publishing it. All windows of a profile share one process, so the application
+name is always `ares`; window titles (and the Window menu) identify each session
+and game. Packaged Dock behavior has not been measured. See
 [acceptance evidence](ACCEPTANCE.md) for verification and remaining limits.

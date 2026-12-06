@@ -30,6 +30,7 @@
     "test:session-recovery": "node scripts/build.js && node --test tests/session-recovery.test.js && electron tests/electron-session-recovery.js",
     "test:session-storage": "node --test tests/session-storage.test.js && node tests/session-storage-live.js",
     "test:personal-windows": "node scripts/build.js && node --test tests/personal-windows.test.js && node tests/personal-windows-live.js",
+    "test:windows": "node scripts/build.js && node --test tests/window-launch.test.js && electron tests/electron-windows.js",
     "test:profiles": "node scripts/build.js && node tests/profile-live.cjs",
     "test:launch": "node tests/launch-live.cjs",
     "test:plugin-settings": "node scripts/build.js && electron tests/electron-plugin-settings.js",

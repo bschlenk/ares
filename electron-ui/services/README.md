@@ -493,6 +493,7 @@ Game captures exclude this app chrome. Presented UI captures hold a common scope
 for the entire capture, including panel rectangles and nested captures; game and
 plugin overlays remain. Native screenshots, recordings and checkpoint previews
 use native pixels. A renderer reload during UI capture fails that capture without
-publishing it. Per-process `app.setName` is applied before readiness for named
-sessions; this alone does not establish macOS packaged Dock hover behavior. See
+publishing it. All windows of a profile share one process, so the application
+name is always `ares`; window titles (and the Window menu) identify each session
+and game. Packaged Dock behavior has not been measured. See
 [acceptance evidence](../ACCEPTANCE.md) for verification and remaining limits.

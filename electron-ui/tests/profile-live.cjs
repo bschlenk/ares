@@ -25,25 +25,35 @@ async function ready(child) {
   }
   throw new Error(`profile startup timeout: ${child.output}`)
 }
+async function forwarded(child, primary, windows) {
+  const [code] = await child.closed
+  assert.equal(code, 0, child.output)
+  assert(child.output.includes('ares_launch_forwarded_to_primary'), child.output)
+  for (let i = 0; i < 500 && !primary.output.includes(`PROFILE_WINDOWS ${windows}`); i++) await new Promise(resolve => setTimeout(resolve, 20))
+  assert(primary.output.includes(`PROFILE_WINDOWS ${windows}`), primary.output)
+}
 async function run() {
   const first = launch('shared')
   await ready(first)
   const {profileHolder}=await import('../dist/services/profile-holder.js');const holder=await profileHolder(path.join(temporary,'shared'));assert.equal(holder.pid,first.pid);assert.equal(holder.process_exists,true);assert.equal(holder.service_directory,path.join(temporary,'shared-ipc'));assert.equal(holder.service_directory_exists,true);assert(!Number.isNaN(Date.parse(holder.started_at)));
+  // Another launch for the profile, directly or through an alias, opens its
+  // personal window in the process that already owns the profile.
   const duplicate = launch('shared')
-  await ready(duplicate)
+  await forwarded(duplicate, first, 2)
   fs.symlinkSync(path.join(temporary, 'shared'), path.join(temporary, 'alias'))
   const alias = launch('alias')
-  await ready(alias)
+  await forwarded(alias, first, 3)
   const independent = launch('independent')
   await ready(independent)
   assert.equal(first.exitCode, null)
   first.kill('SIGKILL')
   await first.closed
+  // A killed owner leaves a stale single-instance lock; the next launch owns it.
   const recovered = launch('shared')
   await ready(recovered)
-  for (const child of [recovered, independent, duplicate, alias]) child.kill('SIGTERM')
-  await Promise.all([recovered.closed, independent.closed, duplicate.closed, alias.closed])
-  console.log('PROFILE_OWNERSHIP_PASS: shared/alias personal windows, independent profile, crash recovery')
+  for (const child of [recovered, independent]) child.kill('SIGTERM')
+  await Promise.all([recovered.closed, independent.closed])
+  console.log('PROFILE_OWNERSHIP_PASS: shared/alias personal windows in one process, independent profile, crash recovery')
 }
 const deadline = setTimeout(() => { for (const child of children) child.kill('SIGKILL') }, 30000)
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {

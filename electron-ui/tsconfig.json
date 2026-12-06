@@ -23,6 +23,7 @@
     "bridge.ts",
     "services/**/*.ts",
     "sessions/**/*.ts",
+    "windows/**/*.ts",
     "mcp/**/*.ts",
     "tools/**/*.ts",
     "cli.ts",

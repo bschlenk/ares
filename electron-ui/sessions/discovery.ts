@@ -27,8 +27,8 @@ export async function discoverInstances(directory: string): Promise<InstanceMeta
   }
   return live.sort((a,b)=>a.opened_order-b.opened_order || a.instance.localeCompare(b.instance));
 }
-export function nextOpenSequence(root: string): number {
-  const lock = KernelLock.acquireSync(path.join(root,'locks','open-sequence.lock'));
+export async function nextOpenSequence(root: string): Promise<number> {
+  const lock = await KernelLock.acquire(path.join(root,'locks','open-sequence.lock'));
   try {
     const file = path.join(root,'open-sequence.json');
     let previous = 0;
@@ -36,5 +36,5 @@ export function nextOpenSequence(root: string): number {
     catch(error) { if((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if(!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) throw new Error('invalid_open_sequence');
     lock.assertHeld(); publishJson(file,{sequence:previous+1}); return previous+1;
-  } finally { void lock.release(); }
+  } finally { await lock.release(); }
 }

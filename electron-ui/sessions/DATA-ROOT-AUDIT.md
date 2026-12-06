@@ -1,6 +1,6 @@
 # Session data-root audit
 
-Task 1 separates logical persistent data from Electron's per-process `userData`.
+Task 1 separates logical persistent data from Electron's process-level `userData`.
 The personal logical root remains the existing profile directory, including
 explicit `ARES_PROFILE_DIR`, `ARES_PROFILE` and embedding `userData` namespaces.
 Management paths use the canonical root's hash; checkouts and service directories
@@ -17,11 +17,11 @@ do not establish another ownership domain.
 | Workspace | `workspace.json` | Kernel transaction, latest-file reads, atomic whole-layout publication (last committed layout wins) |
 | Artwork/catalog | `artwork/` | Process-local runtime cache in task 3 |
 | App/native diagnostics | No authoritative profile store | Runtime `logs/`; application log identity equals service instance identity |
-| Chromium/session storage | Never authoritative for shared preferences/workspace | Runtime `userData`, `browser/`; renderer reconstructs preferences and workspace from main |
-| Launcher diagnostics | Existing bounded profile launch logs | Private UUID launch directories; checkout child installations are copied so parent cleanup/rebuild cannot break them |
+| Chromium/session storage | Never authoritative for shared preferences/workspace | Per-window `browser/` session under the window's runtime root; process `userData` (`process/` in the namespace) holds only the single-instance lock and default session; renderer reconstructs preferences and workspace from main |
+| Launcher diagnostics | Existing bounded profile launch logs | Private UUID launch directories for CLI/MCP launches; checkout installations are copied so cleanup/rebuild cannot break a new primary process. In-app New Window opens in the running process |
 | Endpoint credentials | Private service-directory files only | Never included in session manifests or recovery data |
 
-Every process retains a private runtime directory under the namespace's
+Every window retains a private runtime directory under the namespace's
 `instances/<UUID>`. Startup acquires a kernel lock before constructing data-root
 consumers. Personal windows now share a lifecycle kernel lease; task 2 protects native
 write paths and task 3 coordinates the remaining mutable stores. At the task 1 handoff, named game
@@ -36,11 +36,16 @@ reinitialized on ordinary reopen. Settings snapshots preserve arbitrary unknown
 values, rebase owned state/configuration paths, and record the personal managed
 state source separately. No personal game-save contents are read during creation.
 
-The synchronous startup lock mode uses the native host's kernel lock and a
-private, unlinked acknowledgement file. Startup cannot wait on child stdout
-callbacks before Electron readiness. It bounds acquisition and release waits;
-ordinary settings operations use the asynchronous helper. Neither mode relies on
-PID metadata or deleting lock files for recovery. Task 2 retains lock
+Opening a window acquires its lifecycle lock, routing transaction, personal lease
+and open-sequence lock with the asynchronous helper, so a new window never blocks
+the main thread that relays the other windows' frames. The first window does this
+in the entry module's top-level await: Electron emits `ready` only after that
+evaluation completes, so durable data is still selected before any consumer is
+constructed. The synchronous mode (the native host's kernel lock and a private,
+unlinked acknowledgement file, with bounded acquisition and release waits)
+remains for short store transactions. Neither mode relies on
+PID metadata or deleting lock files for recovery. Losing a window's lease stops
+that window's native writer immediately and closes only that window. Task 2 retains lock
 descriptors through native child exit, including the parent/helper crash cases,
 so orphan writers cannot lose their ownership early.
 

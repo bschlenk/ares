@@ -167,7 +167,7 @@ test('personal roots retain their layout and use independent runtime directories
 test('checkout and packaged launch plans preserve the namespace and clear inherited selection and private overrides', t => {
   const {personal} = fixture(t);
   const environment = {ARES_PROFILE_DIR: '/wrong', ARES_SAVE_DIR: '/private/saves', ARES_ROM: '/parent/game', ARES_SETTINGS: '/private/config',
-    ARES_DEV_SESSION: '{}', ARES_TARGET: 'parent-target', ARES_INSTANCE_NAME: 'parent', NODE_OPTIONS: '--require bad', ELECTRON_RUN_AS_NODE: '1', ARES_HOST: '/explicit/native', ARES_SERVICE_DIR: '/isolated/ipc'};
+    ARES_DEV_WINDOWS: '[]', ARES_TARGET: 'parent-target', ARES_INSTANCE_NAME: 'parent', NODE_OPTIONS: '--require bad', ELECTRON_RUN_AS_NODE: '1', ARES_HOST: '/explicit/native', ARES_SERVICE_DIR: '/isolated/ipc'};
   const checkout = launchPlan({appRoot: '/a checkout', executable: '/an electron', packaged: false}, personal, undefined, environment);
   assert.deepEqual(checkout.args, ['/a checkout']);
   assert.equal(checkout.executable, '/an electron');
