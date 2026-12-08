@@ -885,6 +885,10 @@ lease, native host, plugins, services and browser storage.
   native host sends no video while it keeps emulating; a capture streams until
   one fresh frame is drawn. Covered windows are not detectable without disabling
   `backgroundThrottling` and keep streaming.
+- Plugin and script builds go through [`services/esbuild.ts`](../services/esbuild.ts),
+  which stops esbuild's resident service (~15 MB) 15 s after the last build; the
+  next build restarts it. After startup plugin builds, the service no longer stays
+  resident for the life of the process.
 - One watchdog worker per main process observes every window with services
   (they share the event loop it watches); each window still registers, publishes
   its own health sidecar and journal, and stops independently.

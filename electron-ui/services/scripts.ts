@@ -4,7 +4,7 @@ import { publishArtifact } from './artifact-writer.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { build } from 'esbuild';
+import { build } from './esbuild.js';
 import { ServiceError, type SessionIdentity, type ExecutionOperation } from './contracts.js';
 import type { NativeSessionClient } from './native-client.js';
 import type { ScriptRunParams } from './script-contracts.js';
