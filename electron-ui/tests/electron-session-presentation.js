@@ -22,7 +22,8 @@ app.whenReady().then(async()=>{
   await until(()=>js('!!window.beginVideoCaptureReady && !!document.querySelector("#named-session-banner")'));
   const expected=game=>[named?'capture-work':undefined,game,'ares'].filter(Boolean).join(' — ');
   async function title(game){await until(async()=>win.getTitle()===expected(game)&&await js(`document.querySelector('#window-game-title').textContent===${JSON.stringify(expected(game))}`));}
-  await title();assert.equal(app.getName(),expected());
+  // Windows share one process: the app is `ares`; titles identify each session.
+  await title();assert.equal(app.getName(),'ares');
   client=new LocalServiceClient(serviceHost.metadataFile,serviceHost.instance);
   if(!named){await client.manage({operation:'access_request'});await js('window.ares.externalAccess("allow")');}
   await client.manage({operation:'load_rom',path:rom,system:'Game Boy'});await title('fixture');await sessions.request('session.resume');await sleep(250);await sessions.request('session.pause');

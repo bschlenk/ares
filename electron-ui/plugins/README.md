@@ -136,7 +136,8 @@ ARES_PROFILE=play npm start -- --disable-plugins --services
 From the repository root, use `npm start --prefix electron-ui --` before those
 flags. Copied apps accept `--disable-plugins --services` on their bundled
 `Contents/MacOS/Ares` executable. `ARES_DISABLE_PLUGINS=1` is the environment
-equivalent. The profile lock still permits only one process per profile.
+equivalent. Every window of a profile shares one process; the switch applies to
+the window its launch opens, and File → New Window from that window inherits it.
 
 This bypasses persisted enabled plugins, bundled defaults and ARES_PLUGIN_DIRS
 auto-enablement for the whole launch. Main reads bounded manifest metadata for

@@ -25,12 +25,13 @@ export function canonicalStoragePath(filename: string): string {
   }
 }
 /** A personal launch can select a contained save subtree. Remember that routing
- * separately from process-local arguments so a later named launch prepares the
- * same personal destinations, including when no personal window is open. */
-export function personalStorageDirectory(context: AppContext, effective?: string, hold?: (lock: KernelLock) => void): string {
+ * separately from launch arguments so a later named window prepares the same
+ * personal destinations, including when no personal window is open. A personal
+ * window holds the shared personal lease; `onLost` must stop only that window. */
+export async function personalStorageDirectory(context: AppContext, effective?: string, hold?: {accept: (lock: KernelLock) => void; onLost: () => void}): Promise<string> {
   const marker = path.join(context.personalRoot, 'storage-routing.json');
   const root = managementRoot(context.personalRoot);
-  const transaction = KernelLock.acquireSync(path.join(root, 'locks', 'routing.lock'));
+  const transaction = await KernelLock.acquire(path.join(root, 'locks', 'routing.lock'));
   try {
     const contained = (directory: string) => {
       const relative = path.relative(context.personalRoot, directory);
@@ -48,15 +49,15 @@ export function personalStorageDirectory(context: AppContext, effective?: string
       contained(requested);
       if (!record || requested !== directory) {
         // A routing change must exclude every existing personal writer.
-        const exclusive = KernelLock.acquireSync(path.join(root, 'locks', 'personal.lock'), {timeoutMs: 0});
-        try { publishJson(marker, {version: 1, directory: contained(requested)}); }
-        finally { exclusive.releaseSync(); }
+        const exclusive = await KernelLock.acquire(path.join(root, 'locks', 'personal.lock'), {timeoutMs: 0});
+        try { transaction.assertHeld(); exclusive.assertHeld(); publishJson(marker, {version: 1, directory: contained(requested)}); }
+        finally { await exclusive.release(); }
         directory = requested;
       }
-      if (hold) hold(KernelLock.acquireSync(path.join(root, 'locks', 'personal.lock'), {shared: true, timeoutMs: 0, onLost: () => process.exit(1)}));
+      if (hold) hold.accept(await KernelLock.acquire(path.join(root, 'locks', 'personal.lock'), {shared: true, timeoutMs: 0, onLost: hold.onLost}));
     }
     return directory;
-  } finally { transaction.releaseSync(); }
+  } finally { await transaction.release(); }
 }
 
 function inode(filename: string): string | undefined {

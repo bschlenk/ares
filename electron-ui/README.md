@@ -132,9 +132,13 @@ Choose a named profile with `ARES_PROFILE` (letters/digits/underscore/hyphen), o
 an exact root with `ARES_PROFILE_DIR`. Explicit Electron `--user-data-dir` and
 embedded `app.setPath('userData', ...)` are also respected; `ARES_PROFILE_DIR`
 takes precedence. Use disjoint roots for independently running profiles. Each
-canonical profile root permits one app process: a duplicate launch exits with
-`profile_in_use` and never forwards commands to the existing app. OS ownership
-releases after a crash. `ARES_SAVE_DIR`, if supplied to Electron, must resolve to
+canonical profile root (including any symlinked alias) is served by one app
+process, which owns every personal and named window of that profile. A later
+launch for the same root hands its window request to that process and exits with
+status 0, printing `ares_launch_forwarded_to_primary`; the running app opens the
+window, or focuses the one already showing that named session. Because all of a
+profile's windows share one process, macOS cycles them with Cmd+` and lists them
+in the Window menu. OS ownership releases after a crash. `ARES_SAVE_DIR`, if supplied to Electron, must resolve to
 a subtree of its profile; sharing save directories across profiles is rejected,
 including symlink escapes. Raw host test tools still accept independent save paths.
 
@@ -310,6 +314,20 @@ ARES_AUTOTEST=1 ARES_HD=1 ARES_REPORT=/tmp/ares-renderer-hd.json npm start --pre
 
 `ARES_TEST_SECONDS` changes the default 12-second duration; `ARES_SILENT=1`
 disables native audio and uses the core's refresh-rate hint for pacing.
+
+With several windows open, only one plays audio: the most recently focused Ares
+window. Switching to another app keeps it playing; focusing another Ares window
+moves audio there, and closing it hands audio to the previously focused window.
+Silent windows keep running at full speed, paced on the refresh-rate hint like
+`ARES_SILENT=1`. (Several emulators each pacing on their own audio device fell to
+8–34 fps and crackled; one audible window keeps every window at 60 fps.)
+
+A minimized window, or every window while the app is hidden (Cmd+H), receives no
+video: main withholds its frame credit, so the native host keeps emulating but
+sends nothing to relay, upload or draw. A window screenshot still waits for a fresh
+frame. Covered windows and other Spaces keep streaming; Electron reports no
+occlusion while `backgroundThrottling` is off. Four Super Famicom windows with
+three minimized used 31% of a core outside the emulators instead of 74%.
 
 For interactive browser-driven checks:
 
@@ -676,10 +694,11 @@ without heartbeat progress it reports `watchdog.main: unresponsive`; this does
 not identify the cause or imply a modal dialog. A stale watchdog reports main
 state unknown, and IPC parent disconnection is recorded separately. Cached
 native observations are explicitly cached. Monotonic clocks determine age.
-The worker retains only the latest snapshot (64 KiB), one pending heartbeat and
-a two-file, 64-KiB-per-file `logs/watchdog.jsonl` transition journal. Normal service
-shutdown removes the sidecar and worker; abrupt parent death leaves a diagnostic
-snapshot. Fresh CLI/MCP clients can read it without a main-process handshake.
+One worker observes the shared main process for every window with services;
+per window it retains only the latest snapshot (64 KiB), one pending heartbeat and
+a two-file, 64-KiB-per-file `logs/watchdog.jsonl` transition journal. A window's
+normal service shutdown removes its sidecar, and the worker exits with the last
+window; abrupt parent death leaves a diagnostic snapshot for each window. Fresh CLI/MCP clients can read it without a main-process handshake.
 
 ### Rebuilds and installed MCP helpers
 
@@ -746,6 +765,7 @@ Game captures exclude this app chrome. Presented UI captures hold a common scope
 for the entire capture, including panel rectangles and nested captures; game and
 plugin overlays remain. Native screenshots, recordings and checkpoint previews
 use native pixels. A renderer reload during UI capture fails that capture without
-publishing it. Per-process `app.setName` is applied before readiness for named
-sessions; this alone does not establish macOS packaged Dock hover behavior. See
+publishing it. All windows of a profile share one process, so the application
+name is always `ares`; window titles (and the Window menu) identify each session
+and game. Packaged Dock behavior has not been measured. See
 [acceptance evidence](ACCEPTANCE.md) for verification and remaining limits.

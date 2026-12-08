@@ -1,4 +1,5 @@
 #include "native/input-start-gate.hpp"
+#include "native/lock-modes.hpp"
 // Native Electron host. stdout is exclusively the AEF2 binary protocol.
 #include <atomic>
 #include <array>
@@ -15,14 +16,11 @@
 #include <cmath>
 #ifndef _WIN32
 #include <unistd.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#ifdef __APPLE__
-#include <sys/attr.h>
-#include <sys/mount.h>
-#undef BSD // sys/param.h macro conflicts with the N64 bus domain register.
 #endif
+#ifdef __APPLE__
+#undef BSD // sys/param.h (via lock-modes.hpp) macro conflicts with the N64 bus domain register.
 #endif
 #ifdef _WIN32
 #include <fcntl.h>
@@ -107,6 +105,10 @@ struct Host : ares::Platform {
   std::atomic<uint64_t> controls{0}; // sequence << 32 | button mask
   std::atomic<uint32_t> appliedInput{0};
   bool sound = true;
+  // The app gives one window its audio at a time. An inaudible host skips its
+  // audio device and paces on the video clock, like a silent host: several
+  // hosts each pacing on their own device fall far behind real time.
+  std::atomic<bool> audible{true};
   std::atomic<bool> fastForward{false};
   FILE* frameOutput = stdout;
   std::mutex mutex;
@@ -191,7 +193,7 @@ struct Host : ares::Platform {
       for(auto& sample : mixed) sample = std::clamp(sample, -1.0, 1.0) * settings.audio.volume;
       audioCapture.push(mixed[0], mixed[1]);
       if(settings.audio.mute) mixed[0] = mixed[1] = 0.0;
-      if(sound && !fastForward.load() && !service.execution.active && !service.paused) output.output(mixed);
+      if(sound && audible.load() && !fastForward.load() && !service.execution.active && !service.paused) output.output(mixed);
     }
   }
   auto input(ares::Node::Input::Input node) -> void override {
@@ -300,7 +302,7 @@ struct Host : ares::Platform {
       }
       std::istringstream command(line);
       std::string name; command >> name;
-      if(name != "ack" && name != "input" && name != "key" && name != "mouse" && name != "clear" && name != "fastforward" && name != "quit") {
+      if(name != "ack" && name != "input" && name != "key" && name != "mouse" && name != "clear" && name != "fastforward" && name != "audio" && name != "quit") {
         if(!service.output || !service.enqueue(line)) break;
         line.clear(); continue;
       }
@@ -353,6 +355,7 @@ struct Host : ares::Platform {
         }
       }
       if(name == "fastforward") { unsigned value = 0; command >> value; fastForward = value == 1; }
+      if(name == "audio") { unsigned value = 1; command >> value; audible = value == 1; }
       if(name == "clear") {
         fastForward = false;
         std::lock_guard lock(runtime.inputMutex);
@@ -367,39 +370,8 @@ struct Host : ares::Platform {
 };
 
 int main(int argc, char** argv) {
-#ifdef __APPLE__
-  if(argc == 3 && std::string(argv[1]) == "--storage-case-sensitive") {
-    struct statfs volume;
-    struct attrlist attributes{}; attributes.bitmapcount = ATTR_BIT_MAP_COUNT;
-    attributes.volattr = ATTR_VOL_CAPABILITIES;
-    struct { uint32_t length; vol_capabilities_attr_t caps; } result{};
-    if(statfs(argv[2],&volume) || getattrlist(volume.f_mntonname,&attributes,&result,sizeof(result),0) ||
-      !(result.caps.valid[VOL_CAPABILITIES_FORMAT] & VOL_CAP_FMT_CASE_SENSITIVE)) return 2;
-    std::cout << ((result.caps.capabilities[VOL_CAPABILITIES_FORMAT] & VOL_CAP_FMT_CASE_SENSITIVE) ? "1\n" : "0\n");
-    return 0;
-  }
-#endif
-#ifndef _WIN32
-  // Kernel-owned claim lock: survives stale connection records, releases on death.
-  // Keep the inode in place; unlinking advisory locks permits split ownership.
-  if(argc == 3 && (std::string(argv[1]) == "--service-lock" || std::string(argv[1]) == "--storage-lock" || std::string(argv[1]) == "--storage-lock-fd" || std::string(argv[1]) == "--storage-shared-fd")) {
-    bool inherited = std::string(argv[1]).ends_with("-fd");
-    bool shared = std::string(argv[1]) == "--storage-shared-fd";
-    int fd = inherited ? std::atoi(argv[2]) : open(argv[2], O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
-    struct stat st;
-    if(fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077) || flock(fd, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB)) {
-      if(std::string(argv[1]) != "--service-lock") std::cout << "busy\n" << std::flush;
-      if(fd >= 0) close(fd);
-      return 3;
-    }
-    std::cout << "locked\n" << std::flush;
-    char byte;
-    while(read(STDIN_FILENO, &byte, 1) > 0) {}
-    close(fd);
-    if(std::string(argv[1]) != "--service-lock") std::cout << "released\n" << std::flush;
-    return 0;
-  }
-#endif
+  // Lock and volume probes; normally served by the much smaller ares-lock-helper.
+  if(int status = ares_lock::run(argc, argv); status >= 0) return status;
 #ifdef _WIN32
   _setmode(_fileno(stdout), _O_BINARY);
 #else
@@ -622,6 +594,7 @@ int main(int argc, char** argv) {
   // Padded synthetic rows exercise pitch handling, not just tightly packed data.
   std::vector<u32> pixels(synthetic ? (width + 8) * height : 0);
   auto deadline = Clock::now();
+  bool wasAudible = host.audible.load();
   uint32_t tick = 0;
   unsigned syntheticPhase = 0;
   bool n64 = !synthetic && host.root && host.root->name() == "Nintendo 64";
@@ -1183,8 +1156,14 @@ int main(int argc, char** argv) {
     // pause or mutate this boundary. This also leaves a matching final sample
     // when the user pauses; the loop-head pump remains for origin/idle handling.
     if(execution.atBoundary && execution.frame != frameBefore) pumpObservers(false);
+    if(bool audible = host.audible.load(); audible != wasAudible) {
+      // Switching pacing clocks: drop queued samples and restart the video deadline.
+      wasAudible = audible;
+      if(host.sound) host.output.clear();
+      deadline = Clock::now();
+    }
     if(controlled || host.fastForward.load()) { deadline = Clock::now(); continue; }
-    if((synthetic || !host.sound) && (!n64 || execution.frame != frameBefore || ares::Nintendo64::executionCoordinate.livenessYield)) {
+    if((synthetic || !host.sound || !wasAudible) && (!n64 || execution.frame != frameBefore || ares::Nintendo64::executionCoordinate.livenessYield)) {
       deadline += std::chrono::nanoseconds(synthetic ? 16666667 : int64_t(1e9 / host.refreshRate.load()));
       std::this_thread::sleep_until(deadline);
       if(Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();

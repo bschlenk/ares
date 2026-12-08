@@ -821,3 +821,86 @@ measurement, and signed bundle metadata is never rewritten at runtime. External
 renderer plugin mutations remain deliberately named-only. Tasks 1–7 are implemented
 within their recorded scopes; **issue #37 remains open** for release acceptance
 and the documented compatibility limit.
+
+## Single-process windows
+
+All windows of one canonical personal data root now share one Electron process,
+so macOS treats them as one application: Cmd+` cycles every personal and named
+window, the Window menu lists them by title, and the Dock shows one icon. Data
+ownership is unchanged; each window still owns its own data context, kernel
+lease, native host, plugins, services and browser storage.
+
+- [`main.ts`](../main.ts) selects the personal root, keys process state
+  (`userData`, default `sessionData`, logs) to `process/` in that root's
+  management namespace and requests Electron's single-instance lock there. A later
+  launch for the same root (including through a symlink) forwards its validated
+  [`WindowLaunch`](../windows/launch.ts) as `additionalData`, prints
+  `ares_launch_forwarded_to_primary` and exits 0. Independent roots still run
+  independent processes. The first window's services remain exported for tests.
+- [`windows/instance.ts`](../windows/instance.ts) is the former body of `main.ts`
+  as one window: context and lease, presentation, native host lifecycle, plugins,
+  services, checkpoints, library, settings and renderer IPC. Its private browser
+  storage is `session.fromPath(<runtime>/browser)` (previously per-process
+  `sessionData` at the same path), and `ares-plugin:` resources resolve through that
+  session's own registry. Closing the window autosaves and stops its game, then
+  releases services, renderer, browser handler and finally its lease; "Stay in
+  game" keeps it open. Losing a lease kills that window's native writer and closes
+  only that window (previously the whole process exited).
+- [`windows/manager.ts`](../windows/manager.ts) owns the process: open/focus (a
+  named session already shown is focused, never opened twice), the shared
+  application menu (actions target the focused or last focused window), forwarded
+  launches, quitting (every window closes; one that keeps its game open cancels
+  Quit), diagnostics fan-out to every window's log and development replay.
+- [`windows/ipc.ts`](../windows/ipc.ts) registers each IPC channel once and routes
+  by sender `webContents`; unbound senders get `invalid_sender` as before.
+- Window opening acquires the lifecycle lock, routing transaction, personal lease
+  and open sequence asynchronously (`SessionRepository.open`,
+  `personalStorageDirectory`, `nextOpenSequence`), so a new window never blocks
+  the main thread that relays the other windows' frames. The synchronous
+  `openSync`/`resolveSync` startup path is removed. Electron emits `ready` only
+  after the entry module's top-level await, so the first window still selects its
+  data before any consumer exists; awaiting `ready` inside that evaluation would
+  deadlock, so startup never does.
+- File → New Window opens a personal window in-process from the source window's
+  launch (service directory, `ARES_ENABLE_SERVICES` default and plugin safe mode),
+  never its session, endpoint label, game or private storage overrides.
+  CLI/MCP launches (`launchWindow`, the automatic client) still spawn the app;
+  they are forwarded when a process already owns the root, and the automatic
+  client treats a forwarded exit as a successful launch.
+- `scripts/start.js --watch` replays every open window, with its current game,
+  across main-process restarts (`ares-dev-windows` / `ARES_DEV_WINDOWS`).
+- The application name is always `ares`; window titles carry session and game.
+- Kernel locks are held by `ares-lock-helper` ([`native/lock-helper.cpp`](../native/lock-helper.cpp)),
+  built and shipped beside `ares-electron-host`. Both run the same
+  [`native/lock-modes.hpp`](../native/lock-modes.hpp), so the protocol is unchanged
+  and a host from an older build still serves it. Each window holds about three
+  long-lived locks; as host processes each idled at ~51 MB of the emulator's static
+  data; a helper uses about 1.2 MB and starts roughly ten times faster. Four
+  windows measured 1,476 MB before the helper and 866 MB with it.
+- Audio follows focus: the manager makes the most recently focused window the
+  only audible one (leaving Ares keeps it), via the native `audio 0|1` command.
+  Inaudible hosts skip their audio device and pace on the video clock; five
+  Super Famicom windows measured 8–25 fps with every window audible, 60 with one.
+- Minimized and app-hidden windows hold their renderer's frame credit, so the
+  native host sends no video while it keeps emulating; a capture streams until
+  one fresh frame is drawn. Covered windows are not detectable without disabling
+  `backgroundThrottling` and keep streaming.
+- Plugin and script builds go through [`services/esbuild.ts`](../services/esbuild.ts),
+  which stops esbuild's resident service (~15 MB) 15 s after the last build; the
+  next build restarts it. After startup plugin builds, the service no longer stays
+  resident for the life of the process.
+- One watchdog worker per main process observes every window with services
+  (they share the event loop it watches); each window still registers, publishes
+  its own health sidecar and journal, and stops independently.
+
+Process-level switches remain process-level: `ARES_HOST`, `ARES_RESOURCE_DIR`,
+`ARES_PLUGIN_DIRS`, `ARES_DEFAULT_PLUGINS`, `ARES_BACKGROUND_TEST`, `ARES_SILENT`
+and the renderer autotest knobs (first window only). Per-launch selection travels
+in the forwarded launch: session and endpoint names, service switches and
+directory, plugin safe mode, `ARES_SAVE_DIR`/`ARES_SETTINGS` (personal windows)
+and the startup game.
+
+Trade-offs: a main-process crash now closes every window of the profile, though
+native emulation still runs in separate per-window hosts. Electron cannot destroy
+a `Session`, so a closed window's browser session object lives until the process
+exits; its storage is flushed and its protocol handler removed on close.

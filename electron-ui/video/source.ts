@@ -7,6 +7,7 @@ export class VideoSource {
   reason: string | null = 'waiting_for_frame';
   revision = 0;
   private paused = false;
+  private suspended = false;
   private receivedAt = 0;
   private identity: SessionIdentity | undefined;
   private listeners = new Set<() => void>();
@@ -23,8 +24,13 @@ export class VideoSource {
     if (this.paused && !paused) this.receivedAt = performance.now();
     this.paused = paused;
   }
+  /** Main withholds frames while the window is minimized or hidden; that is not a stall. */
+  setSuspended(suspended: boolean) {
+    if (this.suspended && !suspended) this.receivedAt = performance.now();
+    this.suspended = suspended;
+  }
   checkStale(now = performance.now()) {
-    if (this.latest && !this.paused && now - this.receivedAt > 2000) this.reset('frame_stalled', this.identity);
+    if (this.latest && !this.paused && !this.suspended && now - this.receivedAt > 2000) this.reset('frame_stalled', this.identity);
   }
   submit(packet: FramePacket) {
     const f = packet.frameReference;

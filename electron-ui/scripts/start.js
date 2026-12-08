@@ -14,7 +14,7 @@ const snapshot = fs.mkdtempSync(path.join(launches, 'launch-'))
 const copy = (from, to) => fs.cpSync(from, to, { recursive: true, mode: fs.constants.COPYFILE_FICLONE })
 let child
 let stopWatching
-let restarting = false, stopping = false, currentSession
+let restarting = false, stopping = false, currentWindows
 const watch = process.argv.includes('--watch')
 try {
   copyDevSources(root, snapshot)
@@ -28,7 +28,10 @@ try {
   const native = path.join(snapshot, 'native')
   fs.mkdirSync(path.join(native, 'bin'), { recursive: true })
   const host = path.join(native, 'bin', 'ares-electron-host')
-  copy(sourceHost, host)
+  // Kernel locks are held by the small helper built beside the host, when present.
+  const sourceLockHelper = path.join(path.dirname(sourceHost), 'ares-lock-helper'), lockHelper = path.join(native, 'bin', 'ares-lock-helper')
+  const copyNative = () => { copy(sourceHost, host); if (fs.existsSync(sourceLockHelper)) copy(sourceLockHelper, lockHelper) }
+  copyNative()
   // Match both nall CLI resource lookup and executable-adjacent lookup.
   for (const destination of [path.join(native, 'Database'), path.join(native, 'bin', 'Database')])
     copy(path.join(process.env.ARES_RESOURCE_DIR || path.join(root, '../mia'), 'Database'), destination)
@@ -45,8 +48,9 @@ try {
     process.exitCode = code ?? (signal ? 1 : 0)
   }
   const launch = () => {
-    child = spawn(electron, [snapshot, ...process.argv.slice(2).filter(arg => arg !== '--watch')], { cwd: root, env: {...env, ...(currentSession ? {ARES_DEV_SESSION: JSON.stringify(currentSession)} : {})}, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
-    child.on('message', message => { if (message?.type === 'ares-dev-session') currentSession = message.options })
+    // A restart reopens every window with its current game; all windows share one process.
+    child = spawn(electron, [snapshot, ...process.argv.slice(2).filter(arg => arg !== '--watch')], { cwd: root, env: {...env, ...(currentWindows?.length ? {ARES_DEV_WINDOWS: JSON.stringify(currentWindows)} : {})}, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
+    child.on('message', message => { if (message?.type === 'ares-dev-windows' && Array.isArray(message.windows)) currentWindows = message.windows })
     child.on('error', error => { console.error(error); process.exitCode = 1 })
     child.on('close', (code, signal) => { if (!restarting) finish(code, signal) })
   }
@@ -65,7 +69,7 @@ try {
   }, {restart: async publish => {
     if (stopping) return
     restarting = true
-    try { await quitChild(); if (!stopping) { publish(); copy(sourceHost, host); launch() } }
+    try { await quitChild(); if (!stopping) { publish(); copyNative(); launch() } }
     finally { restarting = false; if (stopping) finish(0) }
   }})
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopping = true; stopWatching?.(); void quitChild() })

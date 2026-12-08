@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { build, transform } from 'esbuild'
+import { build, transform } from '../services/esbuild.js'
 import { validateManifest } from './manifest.js'
 import type { PluginManifest } from './contracts.js'
 export interface PluginArtifact {

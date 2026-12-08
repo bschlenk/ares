@@ -6,7 +6,7 @@ import {LocalServiceClient} from '../services/local-endpoint.js';
 import {ServiceError} from '../services/contracts.js';
 import {privateDirectory} from './files.js';
 import {SessionRepository, type SessionManifest, type SessionOwner} from './repository.js';
-import {lockExecutable} from './locks.js';
+import {hostExecutable, lockHelperFor} from './locks.js';
 import {managementRoot, sessionName} from './context.js';
 
 export interface LaunchInstallation { appRoot: string; executable: string; packaged: boolean }
@@ -16,11 +16,14 @@ export function launchPlan(installation: LaunchInstallation, personalRoot: strin
   // A new window selects data explicitly; inherited game/target overrides cannot
   // turn a personal window into a named one or silently start its parent's game.
   for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'ARES_SAVE_DIR', 'ARES_SETTINGS',
-    'ARES_ROM', 'ARES_SYSTEM', 'ARES_DEV_SESSION', 'ARES_TARGET', 'ARES_INSTANCE_NAME', 'ARES_SESSION_NAME']) delete env[key];
+    'ARES_ROM', 'ARES_SYSTEM', 'ARES_DEV_WINDOWS', 'ARES_TARGET', 'ARES_INSTANCE_NAME', 'ARES_SESSION_NAME']) delete env[key];
   const args = [...(installation.packaged ? [] : [installation.appRoot]), ...(name ? ['--session-name', name, '--services'] : [])];
   return {executable: installation.executable, args, env};
 }
 
+/** Launch a window from outside the app (CLI, MCP). When an Ares process
+ * already owns this personal root, the launched process hands the window to it
+ * and exits; readiness is observed through the owner record either way. */
 export function launchWindow(installation: LaunchInstallation, personalRoot: string, name?: string): number {
   const plan = launchPlan(installation, personalRoot, name);
   return spawnWindow(plan, personalRoot, installation);
@@ -58,8 +61,10 @@ export function snapshotCheckout(installation: LaunchInstallation, plan: ReturnT
   fs.writeFileSync(path.join(runtime, 'package.json'), JSON.stringify({name:'ares',type:'module',main:'dist/main.js'}), {mode: 0o600});
   const native = privateDirectory(path.join(runtime, 'native', 'bin'));
   const sourceHost = plan.env.ARES_HOST || path.join(installation.appRoot, 'native', 'bin', 'ares-electron-host');
-  const actualHost = fs.existsSync(sourceHost) ? sourceHost : lockExecutable();
+  const actualHost = fs.existsSync(sourceHost) ? sourceHost : hostExecutable();
   copy(actualHost, path.join(native, 'ares-electron-host'));
+  const helper = lockHelperFor(actualHost);
+  if (helper !== actualHost) copy(helper, path.join(native, 'ares-lock-helper'));
   const database = path.join(plan.env.ARES_RESOURCE_DIR || path.dirname(actualHost), 'Database');
   if (fs.existsSync(database)) {
     copy(database, path.join(native, 'Database'));
