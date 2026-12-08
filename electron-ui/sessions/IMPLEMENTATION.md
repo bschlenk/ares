@@ -877,6 +877,10 @@ lease, native host, plugins, services and browser storage.
   long-lived locks; as host processes each idled at ~51 MB of the emulator's static
   data; a helper uses about 1.2 MB and starts roughly ten times faster. Four
   windows measured 1,476 MB before the helper and 866 MB with it.
+- Audio follows focus: the manager makes the most recently focused window the
+  only audible one (leaving Ares keeps it), via the native `audio 0|1` command.
+  Inaudible hosts skip their audio device and pace on the video clock; five
+  Super Famicom windows measured 8–25 fps with every window audible, 60 with one.
 - One watchdog worker per main process observes every window with services
   (they share the event loop it watches); each window still registers, publishes
   its own health sidecar and journal, and stops independently.

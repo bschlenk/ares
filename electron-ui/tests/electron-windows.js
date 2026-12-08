@@ -90,6 +90,16 @@ app.whenReady().then(async () => {
     assert.notEqual(firstGame.session, alphaGame.session, 'each window runs its own native host');
 
     console.log('WINDOWS_STAGE: isolation checked');
+    // Audio follows focus between windows; leaving Ares (blur) keeps it.
+    const audible = () => windows.instances.filter(instance => instance.audible);
+    assert.deepEqual(audible(), [first], 'the first window plays audio; later windows open silent');
+    alpha.window.emit('focus');
+    assert.deepEqual(audible(), [alpha]); assert.equal(windows.audible, alpha);
+    alpha.window.emit('blur');
+    assert.deepEqual(audible(), [alpha], 'switching to another app keeps the last window audible');
+    first.window.emit('focus'); alpha.window.emit('focus');
+    console.log('WINDOWS_STAGE: audio roves with focus');
+
     // A named session already shown is focused, never opened twice.
     assert.equal(await windows.open(named('alpha')), alpha);
     assert.equal(windows.instances.length, 2);
@@ -147,8 +157,11 @@ app.whenReady().then(async () => {
     console.log('WINDOWS_STAGE: lease loss contained');
     // Closing one window releases only that window's game, endpoint and lock.
     const alphaEndpoint = alpha.serviceHost.metadataFile, alphaHealth = healthPath(alpha.serviceHost.info);
+    first.window.emit('focus'); alpha.window.emit('focus');
+    assert.deepEqual(audible(), [alpha]);
     alpha.window.close();
     await until(() => alpha.released, 'alpha closed');
+    assert.deepEqual(audible(), [first], 'closing the audio window hands audio to the previously focused one');
     assert.equal(windows.instances.length, 3); assert.equal(alpha.window, undefined);
     assert.equal(fs.existsSync(alphaEndpoint), false, 'closed window removes its endpoint');
     assert.equal(fs.existsSync(alphaHealth), false, 'closed window removes its health observation');
@@ -161,6 +174,7 @@ app.whenReady().then(async () => {
     await until(() => first.released, 'first window closed');
     assert.equal(BrowserWindow.getAllWindows().length, 2);
     assert.deepEqual(windows.instances, [beta, fresh]);
+    assert.equal(audible().length, 1, 'exactly one window stays audible');
     console.log('WINDOWS_STAGE: first closed');
     passed = true;
     app.quit();

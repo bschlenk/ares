@@ -113,6 +113,9 @@ export interface WindowInstance {
   /** Release immediately without autosave, e.g. after ownership was lost. */
   abort(reason: unknown): Promise<void>
   focus(): void
+  /** Whether this window plays audio. Inaudible windows pace on the video clock. */
+  readonly audible: boolean
+  setAudible(audible: boolean): void
   action(name: AppAction): void
   reloadInterface(): void
   reloadIgnoringCache(): void
@@ -222,6 +225,7 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
   /** Window startup stops at the next boundary once the window is closing. */
   const guardOpen = () => { if (retiring || releasing) throw new Error('window_closed') }
   let developmentStartup: StartOptions | undefined
+  let audible = true
   let recoveryStarting=false,recoveryTransition=false
   const sessions = new SessionRouter((reply) => {
     if(reply.ok && reply.result) { const state=reply.result as any; discoveryState={title:state.title, running:state.paused === false, paused:state.paused}; setPresentationGame(state.title,state.system); }
@@ -942,6 +946,7 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
       }
     })
     port?.postMessage({ reset: true, system, identity })
+    command(`audio ${audible ? 1 : 0}`)
     command('ack')
     await startup
     if (options.agent) {
@@ -1419,6 +1424,8 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
     revokeExternalAccess, stopNative: stop,
     start: startWindow, close, abort,
     focus() { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus() },
+    get audible() { return audible },
+    setAudible(value) { if (audible === value) return; audible = value; command(`audio ${value ? 1 : 0}`) },
     action(name) { if (window && !window.isDestroyed()) window.webContents.send('app-action', name) },
     reloadInterface() { if (window && !window.isDestroyed()) window.webContents.reload() },
     reloadIgnoringCache() { if (window && !window.isDestroyed()) window.webContents.reloadIgnoringCache() },

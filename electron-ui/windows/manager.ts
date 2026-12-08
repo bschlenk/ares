@@ -26,7 +26,10 @@ export class WindowManager {
   private readonly pending = new Set<Promise<unknown>>();
   private readonly opening = new Map<string, Promise<WindowInstance>>();
   private readonly runtime: WindowRuntime;
-  private lastFocused?: WindowInstance;
+  /** Most recently focused last. */
+  private readonly focusOrder: WindowInstance[] = [];
+  /** The one window that plays audio; it keeps it while another app is active. */
+  private audioOwner?: WindowInstance;
   private ready = false;
   private quitting = false;
   private quitReady = false;
@@ -44,7 +47,7 @@ export class WindowManager {
           else resolve(stdout.trim());
         });
       }),
-      focused: instance => { this.lastFocused = instance; },
+      focused: instance => this.focused(instance),
       developmentChanged: () => this.publishDevelopment(),
       released: instance => this.released(instance),
     };
@@ -79,6 +82,7 @@ export class WindowManager {
     const instance = await openWindowInstance(this.runtime, launch, options);
     if (instance.released) throw new Error('window_closed');
     this.windows.add(instance);
+    if (this.audioOwner) instance.setAudible(false); else this.giveAudio(instance);
     if (this.quitting) { await instance.close(); throw new Error('app_quitting'); }
     if (this.ready) await this.start(instance);
     return instance;
@@ -169,7 +173,9 @@ export class WindowManager {
 
   private released(instance: WindowInstance): void {
     if (!this.windows.delete(instance)) return;
-    if (this.lastFocused === instance) this.lastFocused = undefined;
+    const index = this.focusOrder.indexOf(instance);
+    if (index >= 0) this.focusOrder.splice(index, 1);
+    if (this.audioOwner === instance) this.giveAudio(this.focusOrder.at(-1) ?? this.instances.at(-1));
     if (this.quitting) return;
     this.publishDevelopment();
     this.quitIfIdle();
@@ -183,7 +189,23 @@ export class WindowManager {
   private focusTarget(window?: BaseWindow | null): WindowInstance | undefined {
     const instances = this.instances;
     const owner = (candidate?: BaseWindow | null) => candidate ? instances.find(instance => instance.window === candidate) : undefined;
-    return owner(window) ?? owner(BrowserWindow.getFocusedWindow()) ?? (this.lastFocused && !this.lastFocused.released ? this.lastFocused : undefined) ?? instances.at(-1);
+    return owner(window) ?? owner(BrowserWindow.getFocusedWindow()) ?? this.focusOrder.at(-1) ?? instances.at(-1);
+  }
+
+  /** Focus roves audio between windows; leaving Ares changes nothing. */
+  private focused(instance: WindowInstance): void {
+    const index = this.focusOrder.indexOf(instance);
+    if (index >= 0) this.focusOrder.splice(index, 1);
+    this.focusOrder.push(instance);
+    if (this.audioOwner !== instance) this.giveAudio(instance);
+  }
+
+  /** The audio window, if any. */
+  get audible(): WindowInstance | undefined { return this.audioOwner; }
+
+  private giveAudio(owner: WindowInstance | undefined): void {
+    this.audioOwner = owner;
+    for (const instance of this.windows) instance.setAudible(instance === owner);
   }
 
   /** Bring a window to the front for a launch that came from another process. */

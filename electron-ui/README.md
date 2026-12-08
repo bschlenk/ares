@@ -315,6 +315,13 @@ ARES_AUTOTEST=1 ARES_HD=1 ARES_REPORT=/tmp/ares-renderer-hd.json npm start --pre
 `ARES_TEST_SECONDS` changes the default 12-second duration; `ARES_SILENT=1`
 disables native audio and uses the core's refresh-rate hint for pacing.
 
+With several windows open, only one plays audio: the most recently focused Ares
+window. Switching to another app keeps it playing; focusing another Ares window
+moves audio there, and closing it hands audio to the previously focused window.
+Silent windows keep running at full speed, paced on the refresh-rate hint like
+`ARES_SILENT=1`. (Several emulators each pacing on their own audio device fell to
+8–34 fps and crackled; one audible window keeps every window at 60 fps.)
+
 For interactive browser-driven checks:
 
 ```sh

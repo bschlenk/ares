@@ -105,6 +105,10 @@ struct Host : ares::Platform {
   std::atomic<uint64_t> controls{0}; // sequence << 32 | button mask
   std::atomic<uint32_t> appliedInput{0};
   bool sound = true;
+  // The app gives one window its audio at a time. An inaudible host skips its
+  // audio device and paces on the video clock, like a silent host: several
+  // hosts each pacing on their own device fall far behind real time.
+  std::atomic<bool> audible{true};
   std::atomic<bool> fastForward{false};
   FILE* frameOutput = stdout;
   std::mutex mutex;
@@ -189,7 +193,7 @@ struct Host : ares::Platform {
       for(auto& sample : mixed) sample = std::clamp(sample, -1.0, 1.0) * settings.audio.volume;
       audioCapture.push(mixed[0], mixed[1]);
       if(settings.audio.mute) mixed[0] = mixed[1] = 0.0;
-      if(sound && !fastForward.load() && !service.execution.active && !service.paused) output.output(mixed);
+      if(sound && audible.load() && !fastForward.load() && !service.execution.active && !service.paused) output.output(mixed);
     }
   }
   auto input(ares::Node::Input::Input node) -> void override {
@@ -298,7 +302,7 @@ struct Host : ares::Platform {
       }
       std::istringstream command(line);
       std::string name; command >> name;
-      if(name != "ack" && name != "input" && name != "key" && name != "mouse" && name != "clear" && name != "fastforward" && name != "quit") {
+      if(name != "ack" && name != "input" && name != "key" && name != "mouse" && name != "clear" && name != "fastforward" && name != "audio" && name != "quit") {
         if(!service.output || !service.enqueue(line)) break;
         line.clear(); continue;
       }
@@ -351,6 +355,7 @@ struct Host : ares::Platform {
         }
       }
       if(name == "fastforward") { unsigned value = 0; command >> value; fastForward = value == 1; }
+      if(name == "audio") { unsigned value = 1; command >> value; audible = value == 1; }
       if(name == "clear") {
         fastForward = false;
         std::lock_guard lock(runtime.inputMutex);
@@ -589,6 +594,7 @@ int main(int argc, char** argv) {
   // Padded synthetic rows exercise pitch handling, not just tightly packed data.
   std::vector<u32> pixels(synthetic ? (width + 8) * height : 0);
   auto deadline = Clock::now();
+  bool wasAudible = host.audible.load();
   uint32_t tick = 0;
   unsigned syntheticPhase = 0;
   bool n64 = !synthetic && host.root && host.root->name() == "Nintendo 64";
@@ -1150,8 +1156,14 @@ int main(int argc, char** argv) {
     // pause or mutate this boundary. This also leaves a matching final sample
     // when the user pauses; the loop-head pump remains for origin/idle handling.
     if(execution.atBoundary && execution.frame != frameBefore) pumpObservers(false);
+    if(bool audible = host.audible.load(); audible != wasAudible) {
+      // Switching pacing clocks: drop queued samples and restart the video deadline.
+      wasAudible = audible;
+      if(host.sound) host.output.clear();
+      deadline = Clock::now();
+    }
     if(controlled || host.fastForward.load()) { deadline = Clock::now(); continue; }
-    if((synthetic || !host.sound) && (!n64 || execution.frame != frameBefore || ares::Nintendo64::executionCoordinate.livenessYield)) {
+    if((synthetic || !host.sound || !wasAudible) && (!n64 || execution.frame != frameBefore || ares::Nintendo64::executionCoordinate.livenessYield)) {
       deadline += std::chrono::nanoseconds(synthetic ? 16666667 : int64_t(1e9 / host.refreshRate.load()));
       std::this_thread::sleep_until(deadline);
       if(Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
