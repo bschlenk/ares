@@ -998,6 +998,8 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
   function enqueue(task: () => Promise<void>) {
     return queueOperation(task).catch((error) => {
       if(error.message==='checkpoint_stay_in_game')return
+      // A closing or aborted window interrupts its own work; that is not a failure to report.
+      if(retiring || releasing)return
       status(error.message)
       console.error(error)
     })
