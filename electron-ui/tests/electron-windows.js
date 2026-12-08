@@ -100,6 +100,28 @@ app.whenReady().then(async () => {
     first.window.emit('focus'); alpha.window.emit('focus');
     console.log('WINDOWS_STAGE: audio roves with focus');
 
+    // A minimized window draws nothing but keeps emulating; a capture still gets a fresh frame.
+    const drawn = async (instance, ms) => { const a = await js(instance, 'stats().frames'); await new Promise(r => setTimeout(r, ms)); return (await js(instance, 'stats().frames')) - a; };
+    const emulated = async instance => (await instance.sessions.request('session.status')).result.frame;
+    assert((await drawn(alpha, 400)) > 5, 'visible windows draw frames');
+    alpha.window.emit('minimize');
+    await new Promise(r => setTimeout(r, 200));
+    const emulatedBefore = await emulated(alpha);
+    assert.equal(await drawn(alpha, 600), 0, 'a minimized window draws nothing');
+    assert((await emulated(alpha)) > emulatedBefore + 20, 'a minimized window keeps emulating');
+    assert(!(await js(alpha, 'window.videoSnapshot?.() ?? []')).some(surface => surface.reason === 'frame_stalled'), 'suspension is not a stall');
+    const client = new LocalServiceClient(alpha.serviceHost.metadataFile, alpha.serviceHost.instance, 5000);
+    try {
+      const frameBefore = await emulated(alpha);
+      const shot = await client.manage({operation: 'screenshot', path: path.join(root, 'minimized.png')});
+      assert.equal(shot.frame_match, 'renderer_submit'); assert(shot.frame_reference.frame >= frameBefore, 'a capture of a minimized window shows the current game');
+    } finally { client.close(); }
+    await new Promise(r => setTimeout(r, 150)); // at most one frame was already in flight
+    assert.equal(await drawn(alpha, 400), 0, 'the window suspends again after the capture');
+    alpha.window.emit('restore');
+    assert((await drawn(alpha, 400)) > 5, 'restoring resumes video');
+    console.log('WINDOWS_STAGE: minimized windows suspend video');
+
     // A named session already shown is focused, never opened twice.
     assert.equal(await windows.open(named('alpha')), alpha);
     assert.equal(windows.instances.length, 2);

@@ -97,6 +97,7 @@ window.addEventListener('message', event => {
   if (event.source !== window || event.data?.type !== 'ares-frames' || !event.ports[0]) return;
   port?.close(); port = event.ports[0];
   port.onmessage = ({ data }: MessageEvent<import('./bridge.js').FrameMessage>) => {
+    if ('suspended' in data && typeof data.suspended === 'boolean') { videoSource.setSuspended(data.suspended); return; }
     if (data.reset) {
       system = data.system;
       videoRenderer.clear();
@@ -110,7 +111,7 @@ window.addEventListener('message', event => {
     }
     receivedFrames++;
     if (pending) throw new Error('Frame credit invariant violated');
-    pending = data; maxPending = Math.max(maxPending, 1);
+    pending = data as FramePacket; maxPending = Math.max(maxPending, 1);
   };
   port.start();
 });

@@ -226,6 +226,35 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
   const guardOpen = () => { if (retiring || releasing) throw new Error('window_closed') }
   let developmentStartup: StartOptions | undefined
   let audible = true
+  // Video credit for a window nobody can see (minimized, or the app hidden): the
+  // renderer's acknowledgement is held, so the native host sends no frames while
+  // it keeps emulating. A capture resumes the stream until a fresh frame is drawn.
+  let suspended = false, captureDemand = 0, heldCredit = false
+  const streaming = () => !suspended || captureDemand > 0
+  function grantCredit() { if (streaming()) { heldCredit = false; command('ack') } else heldCredit = true }
+  function setSuspended(value: boolean) {
+    if (suspended === value) return
+    suspended = value
+    port?.postMessage({ suspended: value })
+    if (streaming() && heldCredit) grantCredit()
+  }
+  /** Stream frames to a suspended window until its renderer draws a new one. */
+  async function freshFrameForCapture<T>(capture: () => Promise<T>): Promise<T> {
+    ++captureDemand
+    try {
+      if (suspended && window && !window.isDestroyed()) {
+        port?.postMessage({ suspended: false })
+        const before = await window.webContents.executeJavaScript('stats().frames') as number
+        if (heldCredit) grantCredit()
+        const deadline = Date.now() + 1000
+        while (Date.now() < deadline && active && !active.failure && await window.webContents.executeJavaScript('stats().frames') as number === before)
+          await new Promise(resolve => setTimeout(resolve, 16))
+      }
+      return await capture()
+    } finally {
+      if (--captureDemand === 0 && suspended) port?.postMessage({ suspended: true })
+    }
+  }
   let recoveryStarting=false,recoveryTransition=false
   const sessions = new SessionRouter((reply) => {
     if(reply.ok && reply.result) { const state=reply.result as any; discoveryState={title:state.title, running:state.paused === false, paused:state.paused}; setPresentationGame(state.title,state.system); }
@@ -458,24 +487,26 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
           rect = await window.webContents.executeJavaScript(`(() => {const all=[...document.querySelectorAll('[data-plugin-panel]')];const e=all.find(e=>e.dataset.pluginPanel===${selector} && e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0);if(!e)return;const r=e.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()`)
           if (!rect) throw new Error('panel_not_open')
         }
-        const captureLease = await window.webContents.executeJavaScript('window.beginVideoCaptureReady()') as string
-        try {
-          const before=await window.webContents.executeJavaScript('({overlay:window.overlaySnapshot?.()??null,surfaces:window.videoSnapshot?.()??[]})')
-          const image = await window.webContents.capturePage(rect)
-          const after=await window.webContents.executeJavaScript('({overlay:window.overlaySnapshot?.()??null,surfaces:window.videoSnapshot?.()??[]})')
-          if(!await window.webContents.executeJavaScript(`window.hasVideoCapture?.(${JSON.stringify(captureLease)})===true`))throw new Error('capture_renderer_changed')
-          const frame_reference=before.overlay?.frame&&after.overlay?.frame&&JSON.stringify(before.overlay)===JSON.stringify(after.overlay)?after.overlay.frame:null
-          const overlay_geometry=frame_reference?{coordinate_space:'overlay_css',rect_coordinate_space:'window_css',...after.overlay.size,rect:after.overlay.rect,capture_rect:rect??null}:null
-          const video_surfaces=after.surfaces.filter((surface:any)=>surface.visible&&(!rect||surface.rect.x<rect.x+rect.width&&surface.rect.x+surface.rect.width>rect.x&&surface.rect.y<rect.y+rect.height&&surface.rect.y+surface.rect.height>rect.y)).map((surface:any)=>{
-            const previous=before.surfaces.find((s:any)=>s.id===surface.id)
-            const stable=surface.frame&&JSON.stringify(previous)===JSON.stringify(surface)
-            return {...surface,frame:stable?surface.frame:null,frame_match:stable?'renderer_submit':'unavailable_or_changed',rect_coordinate_space:'window_css',capture_rect:rect??null}
-          })
-          await publishArtifact(params.path,false,async write=>{await write(image.toPNG());},guard)
-          return { frame_reference,overlay_geometry,video_surfaces,frame_match:frame_reference?'renderer_submit':'unavailable_or_changed',path: params.path, source: params.panel === undefined ? 'window' : 'panel', panel: params.panel ?? null, ...image.getSize() }
-        } finally {
-          if(!window.webContents.isDestroyed())await window.webContents.executeJavaScript(`window.endVideoCapture(${JSON.stringify(captureLease)})`).catch(()=>{})
-        }
+        return freshFrameForCapture(async () => {
+          const captureLease = await window.webContents.executeJavaScript('window.beginVideoCaptureReady()') as string
+          try {
+            const before=await window.webContents.executeJavaScript('({overlay:window.overlaySnapshot?.()??null,surfaces:window.videoSnapshot?.()??[]})')
+            const image = await window.webContents.capturePage(rect)
+            const after=await window.webContents.executeJavaScript('({overlay:window.overlaySnapshot?.()??null,surfaces:window.videoSnapshot?.()??[]})')
+            if(!await window.webContents.executeJavaScript(`window.hasVideoCapture?.(${JSON.stringify(captureLease)})===true`))throw new Error('capture_renderer_changed')
+            const frame_reference=before.overlay?.frame&&after.overlay?.frame&&JSON.stringify(before.overlay)===JSON.stringify(after.overlay)?after.overlay.frame:null
+            const overlay_geometry=frame_reference?{coordinate_space:'overlay_css',rect_coordinate_space:'window_css',...after.overlay.size,rect:after.overlay.rect,capture_rect:rect??null}:null
+            const video_surfaces=after.surfaces.filter((surface:any)=>surface.visible&&(!rect||surface.rect.x<rect.x+rect.width&&surface.rect.x+surface.rect.width>rect.x&&surface.rect.y<rect.y+rect.height&&surface.rect.y+surface.rect.height>rect.y)).map((surface:any)=>{
+              const previous=before.surfaces.find((s:any)=>s.id===surface.id)
+              const stable=surface.frame&&JSON.stringify(previous)===JSON.stringify(surface)
+              return {...surface,frame:stable?surface.frame:null,frame_match:stable?'renderer_submit':'unavailable_or_changed',rect_coordinate_space:'window_css',capture_rect:rect??null}
+            })
+            await publishArtifact(params.path,false,async write=>{await write(image.toPNG());},guard)
+            return { frame_reference,overlay_geometry,video_surfaces,frame_match:frame_reference?'renderer_submit':'unavailable_or_changed',path: params.path, source: params.panel === undefined ? 'window' : 'panel', panel: params.panel ?? null, ...image.getSize() }
+          } finally {
+            if(!window.webContents.isDestroyed())await window.webContents.executeJavaScript(`window.endVideoCapture(${JSON.stringify(captureLease)})`).catch(()=>{})
+          }
+        })
       }
       case 'list':
         return pluginCatalog(params.offset ?? 0, params.limit ?? 4)
@@ -1027,6 +1058,7 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
     window.webContents.on('did-start-loading', () => command('fastforward 0'));
     window.webContents.on('render-process-gone', () => command('fastforward 0'));
     window.on('enter-full-screen', () => window.webContents.send('window-fullscreen', true));
+    for (const [event, value] of [['minimize', true], ['restore', false], ['hide', true], ['show', false]] as const) window.on(event as 'minimize', () => setSuspended(value));
     window.on('leave-full-screen', () => window.webContents.send('window-fullscreen', false));
     channels.handle('window.presentation', event => {
       if(event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame)throw new Error('invalid_sender');
@@ -1083,11 +1115,12 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
         ) {
           if(data.submitted&&active.lastFrame?.frameReference)active.lastPresentation={...active.lastFrame.frameReference,presentation:{window:'main',sequence:data.ack,stage:'renderer_submit'},provenance:'matched'}
           active.outstanding = false
-          command('ack')
+          grantCredit()
         }
       })
       port.start()
       window.webContents.postMessage('frames', null, [channel.port2])
+      if (!streaming()) port.postMessage({ suspended: true })
       if (active) {
         port.postMessage({ reset: true, system: active.system, identity:sessions.identity, ...(active.failure?{reason:'native_disconnected'}:{}) })
         if (active.outstanding && active.lastFrame && !active.failure)

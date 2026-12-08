@@ -322,6 +322,13 @@ Silent windows keep running at full speed, paced on the refresh-rate hint like
 `ARES_SILENT=1`. (Several emulators each pacing on their own audio device fell to
 8–34 fps and crackled; one audible window keeps every window at 60 fps.)
 
+A minimized window, or every window while the app is hidden (Cmd+H), receives no
+video: main withholds its frame credit, so the native host keeps emulating but
+sends nothing to relay, upload or draw. A window screenshot still waits for a fresh
+frame. Covered windows and other Spaces keep streaming; Electron reports no
+occlusion while `backgroundThrottling` is off. Four Super Famicom windows with
+three minimized used 31% of a core outside the emulators instead of 74%.
+
 For interactive browser-driven checks:
 
 ```sh

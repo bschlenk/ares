@@ -881,6 +881,10 @@ lease, native host, plugins, services and browser storage.
   only audible one (leaving Ares keeps it), via the native `audio 0|1` command.
   Inaudible hosts skip their audio device and pace on the video clock; five
   Super Famicom windows measured 8–25 fps with every window audible, 60 with one.
+- Minimized and app-hidden windows hold their renderer's frame credit, so the
+  native host sends no video while it keeps emulating; a capture streams until
+  one fresh frame is drawn. Covered windows are not detectable without disabling
+  `backgroundThrottling` and keep streaming.
 - One watchdog worker per main process observes every window with services
   (they share the event loop it watches); each window still registers, publishes
   its own health sidecar and journal, and stops independently.
