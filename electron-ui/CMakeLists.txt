@@ -3,6 +3,21 @@
 add_executable(ares-lock-helper native/lock-helper.cpp)
 set_target_properties(ares-lock-helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+# Cross-platform helper that watches controller Guide/Home and Share/Capture
+# buttons without depending on Chromium's Gamepad API or the emulator host.
+# macOS uses Apple's GameController framework directly because SDL3's MFI
+# backend omits buttonHome on macOS; Windows and Linux use SDL3.
+if(APPLE)
+  add_executable(ares-gamepad-helper native/gamepad-helper-macos.mm)
+  target_compile_options(ares-gamepad-helper PRIVATE -fobjc-arc)
+  target_link_libraries(ares-gamepad-helper PRIVATE "-framework Foundation" "-framework GameController")
+else()
+  find_package(SDL REQUIRED)
+  add_executable(ares-gamepad-helper native/gamepad-helper.cpp)
+  target_link_libraries(ares-gamepad-helper PRIVATE SDL::SDL)
+endif()
+set_target_properties(ares-gamepad-helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 # Frontend-native loaders and mapping/configuration support, without a GUI toolkit.
 add_executable(ares-electron-host host.cpp
   native/runtime/runtime.cpp
@@ -15,8 +30,8 @@ if(ARES_ENABLE_CHD)
   target_link_libraries(ares-electron-host PRIVATE chdr-static)
 endif()
 set_target_properties(ares-electron-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-# Every host build also provides the lock helper the app expects beside it.
-add_dependencies(ares-electron-host ares-lock-helper)
+# Every host build also provides the helpers the app expects beside it.
+add_dependencies(ares-electron-host ares-lock-helper ares-gamepad-helper)
 if(APPLE)
   # nall's shared startup object also contains its optional main wrapper. This
   # host supplies a plain main; discard the unused wrapper even without LTO.

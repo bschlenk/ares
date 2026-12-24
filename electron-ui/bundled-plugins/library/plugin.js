@@ -184,10 +184,14 @@ export function activate(context) {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="spinbutton"], [role="combobox"]')) return;
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      event.preventDefault();
       const row = [...covers.children].findIndex(card => card.offsetTop > covers.firstElementChild?.offsetTop);
       const step = viewMode() === 'grid' && row > 0 && ['ArrowUp', 'ArrowDown'].includes(event.key) ? row : 1;
-      move(['ArrowLeft', 'ArrowUp'].includes(event.key) ? -step : step, !event.repeat);
+      const delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -step : step;
+      // Leave keys at the edge of the collection unhandled so focus can move past it.
+      const index = filtered.findIndex(game => game.id === selected?.id);
+      if (index >= 0 && (index + delta < 0 || index + delta >= filtered.length)) return;
+      event.preventDefault();
+      move(delta, !event.repeat);
     });
     context.scope.listen(covers, 'scroll', pump);
     let directory;

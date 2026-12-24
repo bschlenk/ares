@@ -89,6 +89,8 @@ copy(sourceHost, host)
 // The app holds each kernel lock in this small helper, built beside the host.
 const lockHelper = path.join(native, 'bin/ares-lock-helper')
 copy(path.join(path.dirname(sourceHost), 'ares-lock-helper'), lockHelper)
+const gamepadHelper = path.join(native, 'bin/ares-gamepad-helper')
+copy(path.join(path.dirname(sourceHost), 'ares-gamepad-helper'), gamepadHelper)
 copy(path.resolve(root, '../mia/Database'), path.join(native, 'Database'))
 copy(
   path.resolve(root, '../mia/Database'),
@@ -117,6 +119,7 @@ execFileSync('install_name_tool', [
 ])
 execFileSync('codesign', ['--force', '--sign', '-', host])
 execFileSync('codesign', ['--force', '--sign', '-', lockHelper])
+execFileSync('codesign', ['--force', '--sign', '-', gamepadHelper])
 for (const file of ['SDL', 'MoltenVK'])
   copy(
     path.resolve(libraryRoot, '../licenses', file),

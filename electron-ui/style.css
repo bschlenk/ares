@@ -164,3 +164,16 @@ html[data-game-capture] [data-capture-exclude] * { visibility:hidden !important;
 #video-controls #external-access-banner button { width:auto; flex-shrink:0; }
 #named-session-banner { max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; padding:0 6px; }
 #video-controls { max-width:calc(100% - 24px); height:auto; min-height:48px; flex-wrap:wrap; justify-content:center; }
+/* Gamepad navigation: programmatic focus does not always earn :focus-visible. */
+html[data-input-modality=gamepad] :focus { outline:2px solid var(--accent); outline-offset:2px; }
+.gamepad-keyboard,.gamepad-picker { color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:12px; box-shadow:0 16px 80px #000b; padding:10px; }
+.gamepad-keyboard { inset:auto 0 16px; margin:0 auto; width:min(760px,calc(100vw - 32px)); }
+.gamepad-keyboard:popover-open { display:flex; flex-direction:column; gap:6px; }
+.gamepad-keyboard [role=row] { display:flex; gap:6px; }
+.gamepad-keyboard [role=gridcell] { flex:1 1 0; min-width:0; height:40px; display:grid; place-items:center; border:1px solid var(--line); border-radius:6px; background:var(--panel); font-size:16px; }
+.gamepad-keyboard [role=gridcell][aria-pressed=true] { border-color:var(--accent); }
+.gamepad-keyboard [role=gridcell][aria-selected=true],.gamepad-picker [role=option].active { background:var(--accent); border-color:var(--accent); color:var(--bg); }
+.gamepad-hints { color:var(--muted); font-size:11px; text-align:center; padding-top:2px; }
+.gamepad-picker { position:fixed; inset:auto; margin:0; overflow:auto; padding:4px; border-radius:8px; }
+.gamepad-picker [role=option] { padding:6px 10px; border-radius:5px; white-space:nowrap; }
+.gamepad-picker [role=option][aria-selected=true] { font-weight:600; }

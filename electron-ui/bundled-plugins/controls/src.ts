@@ -99,6 +99,8 @@ function mount(context: PluginContext, panel: PanelContext) {
       else if (selected.offsetTop + selected.offsetHeight > bindings.scrollTop + bindings.clientHeight) bindings.scrollTop = selected.offsetTop + selected.offsetHeight - bindings.clientHeight;
     }
     cancel.hidden = active < 0;
+    // While recording a binding, gamepad presses must reach the editor rather than navigate.
+    root.toggleAttribute('data-gamepad-capture', active >= 0);
     get<HTMLButtonElement>('[data-map]').disabled = saving || !snapshot;
   }
   function update(next: SettingsSnapshot) { if (disposed || next.revision < revision) return; snapshot = next; revision = next.revision; paint(); }

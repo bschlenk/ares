@@ -39,6 +39,7 @@ export interface AresBridge {
   agentAction(action: 'copy' | 'install' | 'preview'): Promise<string>;
   workspace: WorkspaceBridge;
   onAction(callback: (action: 'settings' | 'open' | 'pause' | 'reset' | 'edit-workspace' | 'reset-workspace') => void): () => void;
+  onGamepadButton(callback: (button: 'guide' | 'misc1') => void): () => void;
   plugins: PluginBridge;
   preferences: PreferencesBridge;
   session<M extends ServiceMethod>(method: M, identity?: SessionIdentity, params?: ServiceParams<M>): Promise<SessionReply<ServiceResult<M>>>;

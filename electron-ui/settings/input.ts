@@ -14,12 +14,22 @@ export const inputDescriptors: readonly SettingDescriptor[] = [
   { id: 'input.gamepad.device', title: 'Device (index or first standard pad)', section: 'Gamepad (virtual port 1)', type: 'enum', options: ['disabled', 'first-standard', ...Array.from({ length: 16 }, (_, i) => String(i))], default: 'first-standard', apply: 'live' },
   { id: 'input.gamepad.focus', title: 'Accept gamepad input while focused on', section: 'Gamepad (virtual port 1)', type: 'enum', options: ['app', 'canvas'], default: 'app', apply: 'live' },
   { id: 'input.gamepad.deadzone', title: 'Analog deadzone', section: 'Gamepad (virtual port 1)', type: 'number', default: 0.12, min: 0, max: 0.95, apply: 'live' },
+  { id: 'input.gamepad.leftStickToDpad', title: 'Map left stick to D-pad', section: 'Gamepad (virtual port 1)', type: 'enum', options: ['auto', 'always', 'never'], default: 'auto', apply: 'live' },
   ...names.map((name, i) => integer(`input.gamepad.${name}`, `${name} button index (-1 disables)`, buttonDefaults[i] ?? -1, 31)),
   ...axes.flatMap((axis, i): SettingDescriptor[] => [
     integer(`input.gamepad.${axis}.axis`, `${axis} axis index (-1 disables)`, i, 15),
     { id: `input.gamepad.${axis}.invert`, title: `${axis} invert`, section: 'Gamepad (virtual port 1)', type: 'boolean', default: false, apply: 'live' },
   ]),
+  { id: 'input.gamepad.menuButton', title: 'Menu button index: opens the library, then settings (-1 disables)', section: 'Gamepad navigation', type: 'number', default: 16, min: -1, max: 31, integer: true, apply: 'live' },
+  { id: 'input.gamepad.horizontalNavigation', title: 'Left and right in menus move', section: 'Gamepad navigation', type: 'enum', options: ['spatial', 'tab-order'], default: 'spatial', apply: 'live' },
 ];
+export function navigationSettings(settings: InputSettings): { menuButton: number; horizontal: 'spatial' | 'tab-order'; deadzone: number } {
+  return {
+    menuButton: Number(settings['input.gamepad.menuButton']),
+    horizontal: settings['input.gamepad.horizontalNavigation'] === 'tab-order' ? 'tab-order' : 'spatial',
+    deadzone: Number(settings['input.gamepad.deadzone']),
+  };
+}
 export type InputSettings = Record<string, SettingValue>;
 export const defaultInputSettings = (): InputSettings => Object.fromEntries(inputDescriptors.map(d => [d.id, d.default]));
 export function appliedInputSettings(snapshot: SettingsSnapshot): InputSettings {
@@ -44,6 +54,9 @@ export function keyboardPolicy(bindings: ReadonlySet<string>, event: KeyboardEve
   const game = !!event.code && !event.defaultPrevented && !event.isComposing && !shortcut;
   return { game, bound, shortcut, consume: game && bound && !isModifierKey(event.code) };
 }
+/** Systems whose primary controller has a dedicated analog stick separate from the D-pad. */
+const analogSystems = new Set(['Nintendo 64', 'Nintendo 64DD', 'PlayStation', 'Atari 5200', 'Arcade']);
+
 /** Pure mapping logic is shared by the live renderer and fixture checks. */
 export function mapInput(settings: InputSettings, pressed: ReadonlySet<string>, system: string,
     gamepads: readonly (GamepadInput | null)[], focused: boolean, canvasFocused: boolean): VirtualInput {
@@ -66,12 +79,22 @@ export function mapInput(settings: InputSettings, pressed: ReadonlySet<string>, 
     : typeof device === 'string' && /^\d+$/.test(device) ? gamepads[Number(device)] : undefined;
   if (pad && pad.connected !== false) {
     names.forEach((name, bit) => { if (pad.buttons[Number(settings[`input.gamepad.${name}`])]?.pressed) result.mask |= 1 << bit; });
-    axes.forEach((axis, i) => {
-      const value = pad.axes[Number(settings[`input.gamepad.${axis}.axis`])];
-      if (Number.isFinite(value) && Math.abs(value) > Number(settings['input.gamepad.deadzone'])) {
-        values[i] = Math.round(Math.max(-1, Math.min(1, value)) * (settings[`input.gamepad.${axis}.invert`] ? -32767 : 32767));
-      }
+    const deadzone = Number(settings['input.gamepad.deadzone']);
+    const padAxes = axes.map((axis, i) => {
+      const raw = pad.axes[Number(settings[`input.gamepad.${axis}.axis`])];
+      if (!Number.isFinite(raw)) return 0;
+      const signed = Math.max(-1, Math.min(1, raw)) * (settings[`input.gamepad.${axis}.invert`] ? -1 : 1);
+      if (Math.abs(signed) > deadzone) values[i] = Math.round(signed * 32767);
+      return signed;
     });
+    const stickMode = settings['input.gamepad.leftStickToDpad'] ?? 'auto';
+    if (stickMode === 'always' || (stickMode === 'auto' && !analogSystems.has(system))) {
+      const threshold = Math.max(deadzone, 0.35);
+      if (padAxes[1] < -threshold) result.mask |= 1 << 0;
+      else if (padAxes[1] > threshold) result.mask |= 1 << 1;
+      if (padAxes[0] < -threshold) result.mask |= 1 << 2;
+      else if (padAxes[0] > threshold) result.mask |= 1 << 3;
+    }
   }
   [result.x, result.y, result.rx, result.ry] = values;
   return result;

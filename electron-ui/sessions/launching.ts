@@ -7,6 +7,7 @@ import {ServiceError} from '../services/contracts.js';
 import {privateDirectory} from './files.js';
 import {SessionRepository, type SessionManifest, type SessionOwner} from './repository.js';
 import {hostExecutable, lockHelperFor} from './locks.js';
+import {gamepadHelperFor} from '../windows/gamepad-helper.js';
 import {managementRoot, sessionName} from './context.js';
 
 export interface LaunchInstallation { appRoot: string; executable: string; packaged: boolean }
@@ -65,6 +66,8 @@ export function snapshotCheckout(installation: LaunchInstallation, plan: ReturnT
   copy(actualHost, path.join(native, 'ares-electron-host'));
   const helper = lockHelperFor(actualHost);
   if (helper !== actualHost) copy(helper, path.join(native, 'ares-lock-helper'));
+  const gamepadHelper = gamepadHelperFor(actualHost);
+  if (gamepadHelper) copy(gamepadHelper, path.join(native, path.basename(gamepadHelper)));
   const database = path.join(plan.env.ARES_RESOURCE_DIR || path.dirname(actualHost), 'Database');
   if (fs.existsSync(database)) {
     copy(database, path.join(native, 'Database'));

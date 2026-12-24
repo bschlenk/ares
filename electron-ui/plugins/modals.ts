@@ -87,3 +87,7 @@ export function closeModalPanel(key: string): boolean {
 export function openPluginModals(id: string): string[] {
   return [...modals].filter(([key, modal]) => key.startsWith(`plugin:${id}:`) && modal.dialog?.open).map(([key]) => key);
 }
+
+export function isModalPanelOpen(key: string): boolean {
+  return !!modals.get(key)?.dialog?.open;
+}

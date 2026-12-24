@@ -14,7 +14,15 @@ test('default mappings preserve keyboard, N64 exceptions, analog axes and standa
   assert.deepEqual(input(['KeyA', 'KeyS', 'KeyL', 'KeyI']), { mask: 0, x: -32767, y: 32767, rx: 32767, ry: -32767 });
   assert.equal(input(['KeyA', 'KeyD']).x, 0);
   const standard = input([], 'Game Boy', [pad([0, 8, 12], [0.5, 0.1, -1, 0])]);
-  assert.deepEqual(standard, { mask: (1 << 4) | (1 << 8) | 1, x: 16384, y: 0, rx: -32767, ry: 0 });
+  assert.deepEqual(standard, { mask: (1 << 4) | (1 << 8) | (1 << 0) | (1 << 3), x: 16384, y: 0, rx: -32767, ry: 0 });
+  // Analog-stick systems keep the left stick independent of the D-pad in auto mode.
+  const n64 = input([], 'Nintendo 64', [pad([0, 8, 12], [0.5, 0.1, -1, 0])]);
+  assert.deepEqual(n64, { mask: (1 << 4) | (1 << 8) | (1 << 0), x: 16384, y: 0, rx: -32767, ry: 0 });
+  // Small stick nudges below the digital threshold do not trigger D-pad directions.
+  assert.equal(input([], 'Game Boy', [pad([], [0.25, -0.25, 0, 0])]).mask, 0);
+  // Setting leftStickToDpad to 'never' disables mirroring, and 'always' enables it on N64 too.
+  assert.equal(mapInput({ ...defaults, 'input.gamepad.leftStickToDpad': 'never' }, new Set(), 'Game Boy', [pad([], [-0.8, 0.8, 0, 0])], true, true).mask, 0);
+  assert.equal(mapInput({ ...defaults, 'input.gamepad.leftStickToDpad': 'always' }, new Set(), 'Nintendo 64', [pad([], [-0.8, 0.8, 0, 0])], true, true).mask, (1 << 2) | (1 << 1));
 });
 
 test('custom input settings select devices and bindings, bound analog values, invert axes and release on defocus', async () => {

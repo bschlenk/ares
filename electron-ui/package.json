@@ -37,6 +37,7 @@
     "test:workspace": "node scripts/build.js && electron tests/electron-workspace.js",
     "test:library": "node scripts/build.js && electron tests/electron-library.js",
     "test:keyboard": "node scripts/build.js && electron tests/electron-keyboard.js",
+    "test:gamepad": "node scripts/build.js && node --test tests/gamepad-navigation.test.js && electron tests/electron-gamepad.js",
     "test:playback": "node scripts/build.js && electron tests/electron-playback.js",
     "test:dev": "node scripts/build.js && node tests/dev-runtime-live.js",
     "test:settings": "node scripts/build.js && electron tests/electron-settings.js",
@@ -70,6 +71,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.1",
     "esbuild": "0.28.2",
+    "tabbable": "^6.5.3",
     "ws": "8.22.0",
     "zod": "^4.6.7"
   },

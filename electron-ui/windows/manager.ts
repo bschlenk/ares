@@ -1,6 +1,7 @@
 import {app, BrowserWindow, ipcMain, Menu, type BaseWindow, type MenuItemConstructorOptions} from 'electron';
 import {execFile} from 'node:child_process';
 import {StorageCoordinator} from '../sessions/storage.js';
+import {GamepadHelper, gamepadHelperFor} from './gamepad-helper.js';
 import {IpcDispatcher} from './ipc.js';
 import {openWindowInstance, type AppAction, type InstanceOptions, type WindowInstance, type WindowRuntime} from './instance.js';
 import {newWindowLaunch, validateLaunch, type ForwardedLaunch, type WindowLaunch} from './launch.js';
@@ -30,6 +31,7 @@ export class WindowManager {
   private readonly focusOrder: WindowInstance[] = [];
   /** The one window that plays audio; it keeps it while another app is active. */
   private audioOwner?: WindowInstance;
+  private gamepadHelper?: GamepadHelper;
   private ready = false;
   private quitting = false;
   private quitReady = false;
@@ -101,7 +103,24 @@ export class WindowManager {
   async whenReady(): Promise<void> {
     this.ready = true;
     this.installMenu();
+    this.startGamepadHelper();
     await Promise.all(this.instances.map(instance => this.start(instance)));
+  }
+
+  private startGamepadHelper(): void {
+    if (this.gamepadHelper || process.env.ARES_GAMEPAD_HELPER === '0') return;
+    const executable = gamepadHelperFor(this.config.hostPath);
+    if (!executable) return;
+    this.gamepadHelper = new GamepadHelper({
+      executable,
+      onButton: button => {
+        const focused = BrowserWindow.getFocusedWindow();
+        if (!focused) return;
+        this.instances.find(instance => instance.window === focused)?.gamepadButton(button);
+      },
+      onError: error => console.error(`gamepad_helper: ${String(error)}`),
+    });
+    this.gamepadHelper.start();
   }
 
   /** A launch from another process for this personal data root. */
@@ -152,7 +171,13 @@ export class WindowManager {
       // Windows still opening register first, then close with the rest.
       await Promise.allSettled([...this.pending]);
       const closed = await Promise.all(this.instances.map(instance => instance.close()));
-      if (closed.every(Boolean)) { this.quitReady = true; app.quit(); return; }
+      if (closed.every(Boolean)) {
+        this.gamepadHelper?.stop();
+        this.gamepadHelper = undefined;
+        this.quitReady = true;
+        app.quit();
+        return;
+      }
       this.quitting = false;
       this.publishDevelopment();
     })();

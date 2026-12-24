@@ -19,5 +19,15 @@ buildSync({
   format: 'cjs',
   external: ['electron'],
 });
+// Browser modules are emitted unbundled; replace the one npm re-export with a
+// self-contained bundle so the renderer never resolves bare specifiers.
+buildSync({
+  entryPoints: [path.join(root, 'ui/gamepad/tabbable.ts')],
+  outfile: path.join(root, 'dist/browser/ui/gamepad/tabbable.js'),
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  allowOverwrite: true,
+});
 run(['scripts/generate-sdk.js']);
 run(['scripts/build-info.js']);

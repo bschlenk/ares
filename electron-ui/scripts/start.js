@@ -28,9 +28,15 @@ try {
   const native = path.join(snapshot, 'native')
   fs.mkdirSync(path.join(native, 'bin'), { recursive: true })
   const host = path.join(native, 'bin', 'ares-electron-host')
-  // Kernel locks are held by the small helper built beside the host, when present.
+  // Kernel locks and controller Home/Guide buttons are served by small helpers built beside the host.
   const sourceLockHelper = path.join(path.dirname(sourceHost), 'ares-lock-helper'), lockHelper = path.join(native, 'bin', 'ares-lock-helper')
-  const copyNative = () => { copy(sourceHost, host); if (fs.existsSync(sourceLockHelper)) copy(sourceLockHelper, lockHelper) }
+  const gamepadHelperName = process.platform === 'win32' ? 'ares-gamepad-helper.exe' : 'ares-gamepad-helper'
+  const sourceGamepadHelper = path.join(path.dirname(sourceHost), gamepadHelperName), gamepadHelper = path.join(native, 'bin', gamepadHelperName)
+  const copyNative = () => {
+    copy(sourceHost, host)
+    if (fs.existsSync(sourceLockHelper)) copy(sourceLockHelper, lockHelper)
+    if (fs.existsSync(sourceGamepadHelper)) copy(sourceGamepadHelper, gamepadHelper)
+  }
   copyNative()
   // Match both nall CLI resource lookup and executable-adjacent lookup.
   for (const destination of [path.join(native, 'Database'), path.join(native, 'bin', 'Database')])

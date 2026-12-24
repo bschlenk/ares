@@ -117,6 +117,7 @@ export interface WindowInstance {
   readonly audible: boolean
   setAudible(audible: boolean): void
   action(name: AppAction): void
+  gamepadButton(button: 'guide' | 'misc1'): void
   reloadInterface(): void
   reloadIgnoringCache(): void
   showDeveloperTools(): void
@@ -1462,6 +1463,7 @@ async function constructWindow(runtime: WindowRuntime, launch: WindowLaunch, opt
     get audible() { return audible },
     setAudible(value) { if (audible === value) return; audible = value; command(`audio ${value ? 1 : 0}`) },
     action(name) { if (window && !window.isDestroyed()) window.webContents.send('app-action', name) },
+    gamepadButton(button) { if (window && !window.isDestroyed()) window.webContents.send('gamepad-button', button) },
     reloadInterface() { if (window && !window.isDestroyed()) window.webContents.reload() },
     reloadIgnoringCache() { if (window && !window.isDestroyed()) window.webContents.reloadIgnoringCache() },
     showDeveloperTools() { if (window && !window.isDestroyed()) window.webContents.openDevTools({ mode: 'bottom' }) },

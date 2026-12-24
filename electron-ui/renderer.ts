@@ -10,7 +10,9 @@ import {updateWindowTitle} from './ui/window-title.js';
 import {installFastForward} from './ui/fast-forward.js';
 import {configureOverlays,layoutOverlays,submitOverlayFrame,overlayFrame,overlaySnapshot} from './plugins/overlays.js';
 import {installPlaybackIdle} from './ui/playback-idle.js';
-import { appliedInputSettings, defaultInputSettings, mapInput, boundKeyboardCodes, keyboardPolicy } from './settings/input.js';
+import { appliedInputSettings, defaultInputSettings, mapInput, boundKeyboardCodes, keyboardPolicy, navigationSettings } from './settings/input.js';
+import { installGamepadNavigation, withoutOwnedButtons } from './ui/gamepad/navigation.js';
+import { cycleMenu } from './ui/gamepad/menus.js';
 import { blocksGameInput, notify, onSessionAction } from './workspace/shell.js';
 import type { FramePacket, RendererStats } from './bridge.js';
 import type { SessionIdentity, SessionMethod, SessionReply, ServiceParams } from './services/contracts.js';
@@ -127,8 +129,11 @@ function sendInput(mask: number, x = 0, y = 0, rx = 0, ry = 0) {
   if (inputTimes.size > 128) inputTimes.delete(inputTimes.keys().next().value!);
   window.ares.command({ type: 'input', sequence: inputSeq, mask, x, y, rx, ry });
 }
+const gamepadNavigation = installGamepadNavigation({ settings: () => navigationSettings(inputSettings), cycleMenu });
+window.ares.onGamepadButton(button => { if (button === 'guide') gamepadNavigation.triggerMenu(); });
 function pollInput() {
-  const input = mapInput(inputSettings, pressed, system, [...navigator.getGamepads()], document.hasFocus() && !blocksGameInput(), document.activeElement === canvas);
+  const gamepads = withoutOwnedButtons(navigator.getGamepads(), gamepadNavigation.owned());
+  const input = mapInput(inputSettings, pressed, system, gamepads, document.hasFocus() && !blocksGameInput(), document.activeElement === canvas);
   sendInput(input.mask, input.x, input.y, input.rx, input.ry);
 }
 function nativeKey(code: string) {

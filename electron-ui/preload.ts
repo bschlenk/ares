@@ -40,6 +40,11 @@ const api: AresBridge = {
     ipcRenderer.on('app-action', listener)
     return () => ipcRenderer.removeListener('app-action', listener)
   },
+  onGamepadButton: callback => {
+    const listener = (_event: unknown, button: Parameters<Parameters<AresBridge['onGamepadButton']>[0]>[0]) => callback(button)
+    ipcRenderer.on('gamepad-button', listener)
+    return () => ipcRenderer.removeListener('gamepad-button', listener)
+  },
   sessionData: request => ipcRenderer.invoke('session-data',request),
   preferences: {
     catalog: () => ipcRenderer.invoke('preferences.catalog'),
