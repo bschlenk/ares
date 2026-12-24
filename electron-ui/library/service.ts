@@ -155,8 +155,10 @@ export class RomLibrary {
       const image = await this.boxImage(entry, canonical);
       if (image) return image;
     }
-    if (entry.system === 'Game Boy Advance') {
-      const identity = await this.gbaIdentity(entry);
+    if (entry.system === 'Game Boy Advance' || entry.system === 'Nintendo 64') {
+      const identity = entry.system === 'Game Boy Advance'
+        ? await this.gbaIdentity(entry)
+        : await this.n64Identity(entry);
       if (identity) for (const name of (await this.catalog.serialNames(entry.collection, identity.code, identity.revision)).slice(0, 8)) {
         const image = await this.boxImage(entry, name);
         if (image) return image;
@@ -164,24 +166,48 @@ export class RomLibrary {
     }
     return exactFirst ? null : this.boxImage(entry, entry.artworkName);
   }
-  private async gbaIdentity(entry: Entry): Promise<{code: string; revision: number} | undefined> {
+  private async readPrefix(entry: Entry, length: number): Promise<Buffer | undefined> {
     try {
       const file = await this.checkedPath(entry.path);
-      let header: Buffer;
-      if (entry.archiveMember) header = await zipPrefix(file, entry.archiveMember, 192);
-      else {
-        const handle = await fs.open(file, 'r');
-        try {
-          header = Buffer.alloc(192);
-          if ((await handle.read(header, 0, 192, 0)).bytesRead !== 192) return;
-        } finally { await handle.close(); }
+      if (entry.archiveMember) {
+        const header = await zipPrefix(file, entry.archiveMember, length);
+        return header.length === length ? header : undefined;
       }
-      const code = header.toString('ascii', 0xac, 0xb0);
-      let checksum = -0x19;
-      for (let i = 0xa0; i < 0xbd; ++i) checksum -= header[i]!;
-      if (header[0xb2] !== 0x96 || (checksum & 255) !== header[0xbd] || !/^[A-Z0-9]{4}$/.test(code)) return;
-      return {code, revision: header[0xbc]!};
+      const handle = await fs.open(file, 'r');
+      try {
+        const header = Buffer.alloc(length);
+        if ((await handle.read(header, 0, length, 0)).bytesRead !== length) return;
+        return header;
+      } finally { await handle.close(); }
     } catch { return; }
+  }
+  private async gbaIdentity(entry: Entry): Promise<{code: string; revision: number} | undefined> {
+    const header = await this.readPrefix(entry, 192);
+    if (!header) return;
+    const code = header.toString('ascii', 0xac, 0xb0);
+    let checksum = -0x19;
+    for (let i = 0xa0; i < 0xbd; ++i) checksum -= header[i]!;
+    if (header[0xb2] !== 0x96 || (checksum & 255) !== header[0xbd] || !/^[A-Z0-9]{4}$/.test(code)) return;
+    return {code, revision: header[0xbc]!};
+  }
+  private async n64Identity(entry: Entry): Promise<{code: string; revision: number} | undefined> {
+    const raw = await this.readPrefix(entry, 64);
+    if (!raw) return;
+    const header = Buffer.from(raw);
+    const magic = header.readUInt32BE(0);
+    if (magic === 0x37804012) {
+      for (let i = 0; i < header.length; i += 2) [header[i], header[i + 1]] = [header[i + 1]!, header[i]!];
+    } else if (magic === 0x40123780) {
+      for (let i = 0; i < header.length; i += 4) {
+        [header[i], header[i + 3]] = [header[i + 3]!, header[i]!];
+        [header[i + 1], header[i + 2]] = [header[i + 2]!, header[i + 1]!];
+      }
+    } else if (magic !== 0x80371240) {
+      return;
+    }
+    const code = header.toString('ascii', 0x3b, 0x3f);
+    if (!/^[A-Z0-9]{4}$/.test(code)) return;
+    return {code, revision: header[0x3f]!};
   }
   private async romCrc(entry: Entry): Promise<string | undefined> {
     try {

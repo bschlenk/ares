@@ -235,6 +235,41 @@ test('GBA validated header identifies unknown dumps in loose, stored and deflate
   assert.equal(requests.some(url => /Virtual|Rev%20/.test(url)), false);
 });
 
+test('N64 validated header identifies unknown dumps across z64, v64, n64 and ZIPs', async t => {
+  const z64 = Buffer.alloc(1024, 0);
+  Buffer.from('80371240', 'hex').copy(z64, 0);
+  z64.write('NMFE', 0x3b, 'ascii');
+  z64[0x3f] = 0;
+  const v64 = Buffer.from(z64);
+  for (let i = 0; i < v64.length; i += 2) [v64[i], v64[i + 1]] = [v64[i + 1], v64[i]];
+  const n64 = Buffer.from(z64);
+  for (let i = 0; i < n64.length; i += 4) {
+    [n64[i], n64[i + 3]] = [n64[i + 3], n64[i]];
+    [n64[i + 1], n64[i + 2]] = [n64[i + 2], n64[i + 1]];
+  }
+  const invalid = Buffer.from(z64);
+  invalid[0] = 0x00;
+  const requests = [];
+  const dat = ['Mario Golf (USA) (Virtual Console)', 'Mario Golf (USA) (Rev 1)', 'Mario Golf (USA)'].map(name =>
+    `game (\n name "${name}"\n serial "NMFE"\n rom ( crc 12345678 )\n)`).join('\n');
+  const s = await setup(t, async url => {
+    requests.push(url);
+    if (url.endsWith('.dat')) return new Response(dat);
+    return url.endsWith('/Mario%20Golf%20(USA).png') ? new Response(png) : new Response('', {status:404});
+  });
+  await fs.writeFile(path.join(s.directory, 'Mario Golf (U) [!].z64'), z64);
+  await fs.writeFile(path.join(s.directory, 'Swapped.v64'), v64);
+  await fs.writeFile(path.join(s.directory, 'LittleEndian.n64'), n64);
+  for (const stored of [true, false]) await fs.writeFile(path.join(s.directory, `${stored}.zip`), makeZip([['Trimmed.z64', z64]], {stored}));
+  await fs.writeFile(path.join(s.directory, 'Invalid.z64'), invalid);
+  for (const game of (await s.library.scan()).games) {
+    const art = await s.library.artwork(game.id, 'box');
+    if (game.title === 'Invalid') assert.equal(art, null);
+    else assert.match(art, /^data:image\/png;base64,/);
+  }
+  assert.equal(requests.some(url => /Virtual|Rev%20/.test(url)), false);
+});
+
 
 test('unknown checksums never select a canonical cover by title alone', async t => {
   const requests = [];
